@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS orders (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     invoice_number VARCHAR(100) NOT NULL UNIQUE,
     customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-    order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    order_date DATE,
+    material_out_date DATE NOT NULL DEFAULT CURRENT_DATE,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     reference_number VARCHAR(100),
     party_name TEXT,
@@ -211,6 +212,15 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'stock_movements' AND column_name = 'created_by') THEN
         ALTER TABLE stock_movements ADD COLUMN created_by UUID REFERENCES users(id) ON DELETE SET NULL;
     END IF;
+    -- orders: material_out_date (mandatory) & optional order_date
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'material_out_date') THEN
+        ALTER TABLE orders ADD COLUMN material_out_date DATE;
+    END IF;
+    UPDATE orders SET material_out_date = order_date WHERE material_out_date IS NULL;
+    ALTER TABLE orders ALTER COLUMN material_out_date SET DEFAULT CURRENT_DATE;
+    ALTER TABLE orders ALTER COLUMN material_out_date SET NOT NULL;
+    ALTER TABLE orders ALTER COLUMN order_date DROP NOT NULL;
+    ALTER TABLE orders ALTER COLUMN order_date DROP DEFAULT;
 END $$;
 
 -- ============================================
@@ -290,5 +300,64 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM units WHERE name = 'Rolls') THEN
         INSERT INTO units (name, has_sub_unit) VALUES ('Rolls', false);
+    END IF;
+END $$;
+
+-- ============================================
+-- Migration: Old / New workspace isolation (users.last_workspace + ims_new schema)
+-- ============================================
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'last_workspace') THEN
+        ALTER TABLE public.users ADD COLUMN last_workspace VARCHAR(10) NOT NULL DEFAULT 'old';
+    END IF;
+END $$;
+
+CREATE SCHEMA IF NOT EXISTS ims_new;
+CREATE TABLE IF NOT EXISTS ims_new.categories (LIKE public.categories INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.units (LIKE public.units INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.products (LIKE public.products INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.customers (LIKE public.customers INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.inventory_batches (LIKE public.inventory_batches INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.orders (LIKE public.orders INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.order_items (LIKE public.order_items INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE TABLE IF NOT EXISTS ims_new.stock_movements (LIKE public.stock_movements INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES);
+CREATE SEQUENCE IF NOT EXISTS public.orders_invoice_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE IF NOT EXISTS ims_new.orders_invoice_seq START WITH 1 INCREMENT BY 1;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_customers_created_by_fkey') THEN
+        ALTER TABLE ims_new.customers ADD CONSTRAINT ims_new_customers_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_inventory_batches_product_id_fkey') THEN
+        ALTER TABLE ims_new.inventory_batches ADD CONSTRAINT ims_new_inventory_batches_product_id_fkey FOREIGN KEY (product_id) REFERENCES ims_new.products(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_inventory_batches_supplier_id_fkey') THEN
+        ALTER TABLE ims_new.inventory_batches ADD CONSTRAINT ims_new_inventory_batches_supplier_id_fkey FOREIGN KEY (supplier_id) REFERENCES ims_new.customers(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_orders_customer_id_fkey') THEN
+        ALTER TABLE ims_new.orders ADD CONSTRAINT ims_new_orders_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES ims_new.customers(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_orders_created_by_fkey') THEN
+        ALTER TABLE ims_new.orders ADD CONSTRAINT ims_new_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_order_items_order_id_fkey') THEN
+        ALTER TABLE ims_new.order_items ADD CONSTRAINT ims_new_order_items_order_id_fkey FOREIGN KEY (order_id) REFERENCES ims_new.orders(id) ON DELETE CASCADE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_order_items_product_id_fkey') THEN
+        ALTER TABLE ims_new.order_items ADD CONSTRAINT ims_new_order_items_product_id_fkey FOREIGN KEY (product_id) REFERENCES ims_new.products(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_stock_movements_product_id_fkey') THEN
+        ALTER TABLE ims_new.stock_movements ADD CONSTRAINT ims_new_stock_movements_product_id_fkey FOREIGN KEY (product_id) REFERENCES ims_new.products(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_stock_movements_batch_id_fkey') THEN
+        ALTER TABLE ims_new.stock_movements ADD CONSTRAINT ims_new_stock_movements_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES ims_new.inventory_batches(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_stock_movements_supplier_id_fkey') THEN
+        ALTER TABLE ims_new.stock_movements ADD CONSTRAINT ims_new_stock_movements_supplier_id_fkey FOREIGN KEY (supplier_id) REFERENCES ims_new.customers(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ims_new_stock_movements_created_by_fkey') THEN
+        ALTER TABLE ims_new.stock_movements ADD CONSTRAINT ims_new_stock_movements_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
     END IF;
 END $$;

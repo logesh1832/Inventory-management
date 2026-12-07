@@ -5,6 +5,9 @@ const pool = require('../config/db');
 const { JWT_SECRET } = require('../middleware/auth');
 const { sendMail } = require('../lib/mailer');
 
+const issueWorkspaceToken = (forUserId, unlockedBy) =>
+  jwt.sign({ unlockedNew: true, forUserId, unlockedBy }, JWT_SECRET, { expiresIn: '24h' });
+
 // POST /api/auth/login
 const login = async (req, res, next) => {
   try {
@@ -15,7 +18,7 @@ const login = async (req, res, next) => {
     }
 
     const result = await pool.query(
-      'SELECT id, name, email, password_hash, role, phone, is_active FROM users WHERE email = $1',
+      'SELECT id, name, email, password_hash, role, phone, is_active, last_workspace FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -52,14 +55,24 @@ const login = async (req, res, next) => {
       { expiresIn: '24h' }
     );
 
+    const lastWorkspace = user.last_workspace === 'new' ? 'new' : 'old';
+    // If last session was on 'new' and this user just authenticated as admin, unlock 'new' immediately.
+    const workspace = lastWorkspace === 'new' && user.role === 'admin' ? 'new' : 'old';
+    const workspaceToken = workspace === 'new' ? issueWorkspaceToken(user.id, user.id) : null;
+    const pendingWorkspace = lastWorkspace === 'new' && user.role !== 'admin' ? 'new' : null;
+
     res.json({
       token,
+      workspace,
+      workspaceToken,
+      pendingWorkspace,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
         phone: user.phone,
+        last_workspace: lastWorkspace,
         capabilities,
       },
     });
@@ -81,7 +94,7 @@ const logout = async (req, res, next) => {
 const getMe = async (req, res, next) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, email, role, phone, is_active, created_at FROM users WHERE id = $1',
+      'SELECT id, name, email, role, phone, is_active, last_workspace, created_at FROM users WHERE id = $1',
       [req.user.id]
     );
 
@@ -168,4 +181,67 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
-module.exports = { login, logout, getMe, forgotPassword, resetPassword };
+// POST /api/auth/unlock-new
+const unlockNewWorkspace = async (req, res, next) => {
+  try {
+    const { password } = req.body;
+    if (!password) {
+      return res.status(400).json({ error: { message: 'Admin password is required.' } });
+    }
+
+    const adminsRes = await pool.query(
+      "SELECT id, name, password_hash FROM users WHERE role = 'admin' AND is_active = true"
+    );
+
+    let matchedAdmin = null;
+    for (const admin of adminsRes.rows) {
+      if (await bcrypt.compare(password, admin.password_hash)) {
+        matchedAdmin = admin;
+        break;
+      }
+    }
+
+    if (!matchedAdmin) {
+      return res.status(403).json({ error: { message: 'Invalid admin password.' } });
+    }
+
+    await pool.query("UPDATE users SET last_workspace = 'new' WHERE id = $1", [req.user.id]);
+    const workspaceToken = issueWorkspaceToken(req.user.id, matchedAdmin.id);
+
+    res.json({
+      workspace: 'new',
+      workspaceToken,
+      unlockedBy: matchedAdmin.name,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/set-workspace
+const setWorkspacePreference = async (req, res, next) => {
+  try {
+    const mode = req.body?.mode === 'new' ? 'new' : 'old';
+    if (mode === 'new') {
+      const wsToken = req.headers['x-workspace-token'];
+      if (!wsToken) {
+        return res.status(403).json({ error: { message: 'Admin password required to access New workspace.' } });
+      }
+      try {
+        const wsPayload = jwt.verify(wsToken, JWT_SECRET);
+        if (!wsPayload.unlockedNew || wsPayload.forUserId !== req.user.id) {
+          return res.status(403).json({ error: { message: 'Admin password required to access New workspace.' } });
+        }
+      } catch {
+        return res.status(403).json({ error: { message: 'Admin unlock expired.' } });
+      }
+    }
+
+    await pool.query('UPDATE users SET last_workspace = $1 WHERE id = $2', [mode, req.user.id]);
+    res.json({ workspace: mode });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { login, logout, getMe, forgotPassword, resetPassword, unlockNewWorkspace, setWorkspacePreference };
