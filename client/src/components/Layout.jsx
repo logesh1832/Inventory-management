@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -19,7 +19,80 @@ const allNavItems = [
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user, logout } = useAuth();
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [unlockError, setUnlockError] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const {
+    user,
+    logout,
+    workspaceMode,
+    workspaceEpoch,
+    pendingNewPrompt,
+    unlockNewWorkspace,
+    switchToOldWorkspace,
+    dismissPendingNewPrompt,
+  } = useAuth();
+
+  useEffect(() => {
+    if (pendingNewPrompt) {
+      setUnlockError('');
+      setAdminPassword('');
+      setUnlockModalOpen(true);
+    }
+  }, [pendingNewPrompt]);
+
+  const closeUnlockModal = () => {
+    setUnlockModalOpen(false);
+    setAdminPassword('');
+    setUnlockError('');
+    setShowAdminPassword(false);
+    if (pendingNewPrompt) {
+      dismissPendingNewPrompt();
+    }
+  };
+
+  useEffect(() => {
+    if (!unlockModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeUnlockModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [unlockModalOpen, pendingNewPrompt]);
+
+  const handleRequestNew = () => {
+    if (workspaceMode === 'new') return;
+    setUnlockError('');
+    setAdminPassword('');
+    setShowAdminPassword(false);
+    setUnlockModalOpen(true);
+  };
+
+  const handleUnlockSubmit = async (e) => {
+    e.preventDefault();
+    if (!adminPassword) {
+      setUnlockError('Please enter admin password.');
+      return;
+    }
+    setUnlocking(true);
+    setUnlockError('');
+    try {
+      await unlockNewWorkspace(adminPassword);
+      setUnlockModalOpen(false);
+      setAdminPassword('');
+      setShowAdminPassword(false);
+    } catch (err) {
+      setUnlockError(
+        err.response?.data?.error?.message ||
+        err.response?.data?.error ||
+        'Invalid admin password.'
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   const capabilities = user?.capabilities || [];
   const navItems = allNavItems.filter(
@@ -139,26 +212,149 @@ export default function Layout() {
 
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="bg-white shadow px-3 py-2 md:px-6 md:py-4 flex items-center justify-between gap-2">
+        <header className="bg-white shadow px-3 py-2 md:px-6 md:py-3.5 flex items-center justify-between gap-3">
           {/* Hamburger button (mobile only) */}
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="md:hidden p-1.5 rounded text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors"
-            aria-label="Open menu"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <h1 className="text-base md:text-xl font-semibold text-gray-800 truncate">
-            Inventory & Stock Management
-          </h1>
-          <span className="text-xs text-gray-400 hidden sm:inline">Quality you can trust</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="md:hidden p-1.5 rounded text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+              aria-label="Open menu"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <h1 className="text-base md:text-xl font-semibold text-gray-800 truncate">
+              Inventory & Stock Management
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-4 flex-shrink-0">
+            {/* Old / New Workspace Switch */}
+            <div className="inline-flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200" role="group" aria-label="Workspace mode switch">
+              <button
+                type="button"
+                onClick={switchToOldWorkspace}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                  workspaceMode === 'old'
+                    ? 'bg-white text-blue-800 shadow-sm ring-1 ring-blue-200'
+                    : 'text-gray-500 hover:text-gray-800'
+                }`}
+                title="2026 Historical Records (Old)"
+              >
+                Old <span className="hidden sm:inline font-normal opacity-75">(2026)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestNew}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
+                  workspaceMode === 'new'
+                    ? 'bg-yellow-500 text-gray-900 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+                title={workspaceMode === 'new' ? 'Fresh Workspace Active' : 'Requires Admin password to access'}
+              >
+                {workspaceMode !== 'new' && (
+                  <svg className="w-3 h-3 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                )}
+                New
+              </button>
+            </div>
+            <span className="text-xs text-gray-400 hidden lg:inline">Quality you can trust</span>
+          </div>
         </header>
         <main className="flex-1 overflow-auto p-3 md:p-6">
-          <Outlet />
+          <Outlet key={`${workspaceMode}-${workspaceEpoch}`} />
         </main>
       </div>
+
+      {/* Admin Password Modal for Switching to New */}
+      {unlockModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={closeUnlockModal} />
+          <form
+            onSubmit={handleUnlockSubmit}
+            className="bg-white rounded-lg shadow-xl w-full max-w-sm p-6 relative z-10 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800">Enter New Workspace</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Enter an Admin password to access the fresh inventory workspace.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeUnlockModal}
+                className="text-gray-400 hover:text-gray-600"
+                aria-label="Close"
+              >
+                &times;
+              </button>
+            </div>
+
+            {unlockError && (
+              <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded text-xs">
+                {unlockError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Admin Password</label>
+              <div className="relative">
+                <input
+                  type={showAdminPassword ? 'text' : 'password'}
+                  value={adminPassword}
+                  onChange={(e) => { setAdminPassword(e.target.value); setUnlockError(''); }}
+                  autoFocus
+                  required
+                  placeholder="Enter admin password"
+                  className="w-full px-3 py-2 pr-10 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowAdminPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+                >
+                  {showAdminPassword ? (
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                    </svg>
+                  ) : (
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-gray-400">Enter: unlock &bull; Esc: cancel</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={closeUnlockModal}
+                  className="px-3 py-1.5 text-sm text-gray-600 bg-gray-100 rounded hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={unlocking}
+                  className="px-4 py-1.5 text-sm font-semibold bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 disabled:opacity-50"
+                >
+                  {unlocking ? 'Verifying...' : 'Unlock New'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

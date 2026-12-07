@@ -89,12 +89,12 @@ export default function Dashboard() {
               {data.recent_orders.map((o) => (
                 <div
                   key={o.id}
-                  onClick={() => navigate(`/orders/${o.id}`)}
+                  onClick={() => navigate(`/orders/${o.id}`, { state: { from: '/', backLabel: 'Back to Dashboard' } })}
                   className="px-5 py-3 flex items-center justify-between cursor-pointer hover:bg-gray-50"
                 >
                   <div>
                     <p className="text-sm font-medium text-gray-800">{o.invoice_number}</p>
-                    <p className="text-xs text-gray-500">{o.customer_name} &middot; {fmtDate(o.order_date)}</p>
+                    <p className="text-xs text-gray-500">{o.customer_name} &middot; {fmtDate(o.material_out_date || o.order_date)}</p>
                   </div>
                   <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusBadge(o.status)}`}>
                     {o.status}

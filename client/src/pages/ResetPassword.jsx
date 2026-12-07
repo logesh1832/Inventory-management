@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../services/api';
+import { handleFormKeyDown } from '../utils/formKeyboard';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
   const navigate = useNavigate();
+  const formRef = useRef(null);
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -74,7 +76,7 @@ export default function ResetPassword() {
             {error && (
               <div className="bg-red-50 text-red-600 text-sm px-4 py-2 rounded mb-4">{error}</div>
             )}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form ref={formRef} onSubmit={handleSubmit} onKeyDown={(e) => handleFormKeyDown(e, { formRef })} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
                 <div className="relative">
@@ -83,6 +85,7 @@ export default function ResetPassword() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
+                    autoFocus
                     className="w-full border border-gray-300 rounded px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
                     placeholder="Min. 6 characters"
                   />

@@ -36,11 +36,17 @@ const focusBatchInput = (rowId) => {
   setTimeout(() => {
     const el = document.querySelector(`[data-batch-input="${rowId}"]`);
     if (el) {
-      // If it's a SearchableSelect (button), click to open
       const btn = el.querySelector('button');
-      if (btn) { btn.focus(); btn.click(); }
-      else el.focus();
+      if (btn && !btn.disabled) { btn.focus(); }
+      else if (!btn) el.focus();
     }
+  }, 50);
+};
+
+const focusRowUnit = (rowId) => {
+  setTimeout(() => {
+    const btn = document.querySelector(`[data-row-unit="${rowId}"] button`);
+    if (btn) btn.focus();
   }, 50);
 };
 
@@ -74,6 +80,8 @@ export default function BatchForm() {
   const qtyRefs = useRef({});
   const formRef = useRef(null);
   const dateRef = useRef(null);
+  const refNumRef = useRef(null);
+  const partyNameRef = useRef(null);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -160,13 +168,18 @@ export default function BatchForm() {
     setRows((prev) => prev.filter((r) => r.id !== rowId));
   };
 
-  // Qty → Enter: if batch_tracking go to batch toggle, else new row. Shift+Enter = save.
+  // Qty → Enter: unit select (if dual-unit) -> batch toggle (if tracked) -> next row
   const handleQtyKeyDown = (e, row) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) {
         e.stopPropagation();
         formRef.current?.requestSubmit();
+        return;
+      }
+      const prod = products.find((p) => p.id === row.product_id);
+      if (prod && prod.sub_unit && prod.qty_per_box) {
+        focusRowUnit(row.id);
       } else if (row.batch_tracking) {
         focusBatchToggle(row.id);
       } else {
@@ -175,9 +188,9 @@ export default function BatchForm() {
     }
   };
 
-  // Batch toggle: Tab switches mode, Enter confirms and moves to batch input
+  // Batch toggle: Tab/Space/Arrows switch mode, Enter confirms and moves to batch input
   const handleBatchToggleKeyDown = (e, row) => {
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' || e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const newMode = row.mode === 'new' ? 'existing' : 'new';
       updateRow(row.id, 'mode', newMode);
@@ -186,6 +199,8 @@ export default function BatchForm() {
       if (e.shiftKey) {
         e.stopPropagation();
         formRef.current?.requestSubmit();
+      } else if (row.mode === 'existing' && row.productBatches.length === 0) {
+        goToNextRowOrAdd(row.id);
       } else {
         focusBatchInput(row.id);
       }
@@ -231,7 +246,7 @@ export default function BatchForm() {
     }
   };
 
-  // Keyboard: Shift+Enter = save, Ctrl+I = add item
+  // Keyboard: Shift+Enter = save, Ctrl+I = add item, Esc = cancel
   useEffect(() => {
     const handleKey = (e) => {
       if (e.shiftKey && e.key === 'Enter') {
@@ -242,16 +257,19 @@ export default function BatchForm() {
         e.preventDefault();
         addRow();
       }
+      if (e.key === 'Escape') {
+        navigate('/batches');
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [navigate]);
 
-  // Date field → Enter → first product
+  // Date field → Enter → Reference Number
   const handleDateKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (rows.length > 0) focusProduct(rows[0].id);
+      refNumRef.current?.focus();
     }
   };
 
@@ -332,9 +350,11 @@ export default function BatchForm() {
       {/* Keyboard shortcut hints */}
       <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-400">
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter</kbd> next field / add row</span>
-        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Tab</kbd> switch batch mode</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter &times;2</kbd> open dropdown</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Tab / Space</kbd> switch batch mode</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Ctrl+I</kbd> add item</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Shift+Enter</kbd> save all</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Esc</kbd> cancel</span>
       </div>
 
       <form ref={formRef} onSubmit={handleSubmit}>
@@ -352,7 +372,7 @@ export default function BatchForm() {
                 placeholder="Select supplier..."
                 error={!!errors.supplier}
                 autoFocus
-                onEnterAfterSelect={() => { if (rows.length > 0) focusProduct(rows[0].id); }}
+                onEnterAfterSelect={() => dateRef.current?.focus()}
               />
               {errors.supplier && <p className="text-red-500 text-xs mt-1">{errors.supplier}</p>}
             </div>
@@ -373,13 +393,15 @@ export default function BatchForm() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Reference Number</label>
-              <input type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+              <input ref={refNumRef} type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); partyNameRef.current?.focus(); } }}
                 placeholder="Enter reference number"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Party Name</label>
-              <input type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+              <input ref={partyNameRef} type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (rows.length > 0) focusProduct(rows[0].id); } }}
                 placeholder="Enter customer/party name"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
@@ -450,14 +472,22 @@ export default function BatchForm() {
                         const prod = products.find((p) => p.id === row.product_id);
                         if (prod && prod.sub_unit && prod.qty_per_box) {
                           return (
-                            <select
-                              value={row.qty_unit || 'boxes'}
-                              onChange={(e) => updateRow(row.id, 'qty_unit', e.target.value)}
-                              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-yellow-500 bg-white"
-                            >
-                              <option value="boxes">{prod.unit}</option>
-                              <option value="pieces">{prod.sub_unit}</option>
-                            </select>
+                            <div data-row-unit={row.id} className="w-24 flex-shrink-0">
+                              <SearchableSelect
+                                searchable={false}
+                                options={[
+                                  { value: 'boxes', label: prod.unit },
+                                  { value: 'pieces', label: prod.sub_unit },
+                                ]}
+                                value={row.qty_unit || 'boxes'}
+                                onChange={(val) => updateRow(row.id, 'qty_unit', val)}
+                                buttonClassName="!px-2 !py-1.5 !text-sm"
+                                onEnterAfterSelect={() => {
+                                  if (row.batch_tracking) focusBatchToggle(row.id);
+                                  else goToNextRowOrAdd(row.id);
+                                }}
+                              />
+                            </div>
                           );
                         }
                         return null;

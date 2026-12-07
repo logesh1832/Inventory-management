@@ -5,6 +5,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import Pagination from '../components/Pagination';
 import { fmtDate } from '../utils/date';
 import DateInput from '../components/DateInput';
+import DateSortButton from '../components/DateSortButton';
 import usePersistedSearchParams from '../utils/usePersistedSearchParams';
 
 const today = () => new Date().toISOString().split('T')[0];
@@ -36,6 +37,7 @@ export default function Batches() {
   const filterSupplierId = searchParams.get('supplier_id') || '';
   const fromDate = searchParams.get('from_date') || '';
   const toDate = searchParams.get('to_date') || '';
+  const sortOrder = searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc';
   const page = parseInt(searchParams.get('page') || '1', 10);
   const limit = parseInt(searchParams.get('limit') || '20', 10);
   const [entries, setEntries] = useState([]);
@@ -69,10 +71,10 @@ export default function Batches() {
     api.get('/customers').then((res) => setSuppliers(res.data)).catch(() => {});
   }, []);
 
-  const fetchData = (currentTab, productId, supplierId, fd, td, pg, lim) => {
+  const fetchData = (currentTab, productId, supplierId, fd, td, sort, pg, lim) => {
     setLoading(true);
     if (currentTab === 'entries') {
-      const params = { page: pg, limit: lim };
+      const params = { page: pg, limit: lim, sort_order: sort };
       if (productId) params.product_id = productId;
       if (supplierId) params.supplier_id = supplierId;
       if (fd) params.from_date = fd;
@@ -82,7 +84,7 @@ export default function Batches() {
         .catch(() => {})
         .finally(() => setLoading(false));
     } else {
-      const params = { page: pg, limit: lim };
+      const params = { page: pg, limit: lim, sort_order: sort };
       if (productId) params.product_id = productId;
       if (fd) params.from_date = fd;
       if (td) params.to_date = td;
@@ -95,9 +97,13 @@ export default function Batches() {
 
   useEffect(() => {
     if (pendingRestore) return; // wait for persisted filters to restore, then fetch once
-    fetchData(tab, filterProductId, filterSupplierId, fromDate, toDate, page, limit);
+    fetchData(tab, filterProductId, filterSupplierId, fromDate, toDate, sortOrder, page, limit);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, filterProductId, filterSupplierId, fromDate, toDate, page, limit, pendingRestore]);
+  }, [tab, filterProductId, filterSupplierId, fromDate, toDate, sortOrder, page, limit, pendingRestore]);
+
+  const toggleSortOrder = () => {
+    updateParams({ sort_order: sortOrder === 'desc' ? 'asc' : null, page: null });
+  };
 
   const handlePageChange = (pg) => {
     updateParams({ page: pg });
@@ -157,7 +163,7 @@ export default function Batches() {
     try {
       await api.delete('/batches/stock-entry-group', { params: { voucher_number: voucherNumber } });
       showToast('Stock entries deleted successfully');
-      fetchData(tab, filterProductId, filterSupplierId, fromDate, toDate, page, limit);
+      fetchData(tab, filterProductId, filterSupplierId, fromDate, toDate, sortOrder, page, limit);
     } catch (err) {
       showToast((err.response?.data?.error?.message || err.response?.data?.error) || 'Failed to delete stock entries', 'error');
     }
@@ -214,6 +220,7 @@ export default function Batches() {
             value={filterProductId}
             onChange={(val) => updateParams({ product_id: val, page: null })}
             placeholder="All Products"
+            clearable
           />
         </div>
         {tab === 'entries' && (
@@ -224,6 +231,7 @@ export default function Batches() {
               value={filterSupplierId}
               onChange={(val) => updateParams({ supplier_id: val, page: null })}
               placeholder="All Suppliers"
+              clearable
             />
           </div>
         )}
@@ -243,6 +251,23 @@ export default function Batches() {
             className="border border-gray-300 rounded px-3 py-2 w-full sm:w-40 text-sm"
           />
         </div>
+        <div className="w-full sm:w-auto">
+          <label className="block text-xs font-medium text-gray-500 mb-1">Sort</label>
+          <DateSortButton sortOrder={sortOrder} onToggle={toggleSortOrder} className="w-full sm:w-auto justify-center" />
+        </div>
+        {(filterProductId || (tab === 'entries' && filterSupplierId) || fromDate || toDate) && (
+          <button
+            type="button"
+            onClick={() => updateParams({ product_id: null, supplier_id: null, from_date: null, to_date: null, page: null })}
+            className="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors"
+            title="Remove all filters"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Keyboard shortcuts hint */}
@@ -318,7 +343,13 @@ export default function Batches() {
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Voucher #</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                  <th
+                    onClick={toggleSortOrder}
+                    title="Click to toggle date sort order"
+                    className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer select-none hover:text-gray-800"
+                  >
+                    Date {sortOrder === 'asc' ? '↑' : '↓'}
+                  </th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Supplier</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Items</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Qty</th>
@@ -422,7 +453,13 @@ export default function Batches() {
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Received</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Remaining</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">First Received</th>
+                  <th
+                    onClick={toggleSortOrder}
+                    title="Click to toggle date sort order"
+                    className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer select-none hover:text-gray-800"
+                  >
+                    First Received {sortOrder === 'asc' ? '↑' : '↓'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">

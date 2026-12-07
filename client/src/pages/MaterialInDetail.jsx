@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import api from '../services/api';
 import { fmtDate } from '../utils/date';
 
 export default function MaterialInDetail() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTo = location.state?.from || '/batches';
+  const backLabel = location.state?.backLabel || 'Back to Material In';
   const voucherNumber = searchParams.get('voucher');
 
   const [entries, setEntries] = useState([]);
@@ -95,20 +98,20 @@ export default function MaterialInDetail() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) return;
       switch (e.key.toLowerCase()) {
         case 'e':
-          if (firstEntryId) navigate(`/batches/stock-entries/${firstEntryId}/edit`);
+          if (firstEntryId) navigate(`/batches/stock-entries/${firstEntryId}/edit`, { state: location.state });
           break;
         case 'p':
           e.preventDefault();
           window.print();
           break;
         case 'escape':
-          navigate('/batches');
+          navigate(backTo);
           break;
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [firstEntryId, navigate]);
+  }, [firstEntryId, navigate, backTo, location.state]);
 
   if (loading) return <p className="text-gray-500">Loading...</p>;
 
@@ -132,6 +135,7 @@ export default function MaterialInDetail() {
           {firstEntryId && (
             <Link
               to={`/batches/stock-entries/${firstEntryId}/edit`}
+              state={location.state}
               className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition-colors text-sm font-medium"
             >
               Edit
@@ -144,10 +148,10 @@ export default function MaterialInDetail() {
             Print
           </button>
           <Link
-            to="/batches"
+            to={backTo}
             className="bg-yellow-500 text-gray-900 px-4 py-2 rounded hover:bg-yellow-600 transition-colors text-sm"
           >
-            Back to Material In
+            {backLabel}
           </Link>
         </div>
       </div>

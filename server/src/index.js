@@ -3,7 +3,9 @@ const cors = require('cors');
 const path = require('path');
 require('dotenv').config();
 
+const pool = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
+const { workspaceContext } = require('./middleware/workspace');
 const { authenticate, requireRole, requireCapability } = require('./middleware/auth');
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
@@ -23,6 +25,7 @@ const PORT = process.env.PORT || 5000;
 // Middleware
 app.use(cors());
 app.use(express.json());
+app.use(workspaceContext);
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Health check (no auth)
@@ -48,10 +51,14 @@ app.use('/api/dashboard', dashboardRoutes);
 // Error handler (must be last)
 app.use(errorHandler);
 
-// Hold order expiry scheduler — runs every hour
+// Hold order expiry scheduler — runs every hour across both Old and New workspaces
 const { expireHolds } = require('./controllers/orderController');
-expireHolds();
-setInterval(expireHolds, 60 * 60 * 1000);
+const runScheduledHolds = () => {
+  pool.runWithWorkspace('old', () => expireHolds());
+  pool.runWithWorkspace('new', () => expireHolds());
+};
+runScheduledHolds();
+setInterval(runScheduledHolds, 60 * 60 * 1000);
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

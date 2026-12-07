@@ -62,7 +62,8 @@ const getStockMovements = async (req, res, next) => {
     const selectFields = `sm.*, p.product_name, p.product_code, p.unit, p.sub_unit, p.qty_per_box, ib.batch_number,
       c_supplier.customer_name AS supplier_name,
       CASE WHEN sm.reference_type = 'ORDER' THEN o.invoice_number ELSE NULL END AS invoice_number,
-      c_order.customer_name AS customer_name`;
+      c_order.customer_name AS customer_name,
+      COALESCE(NULLIF(TRIM(sm.party_name), ''), NULLIF(TRIM(o.party_name), '')) AS party_name`;
     const dataQuery = `SELECT ${selectFields} ${baseFrom}${whereClause} ORDER BY sm.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     const result = await pool.query(dataQuery, params);
@@ -365,12 +366,12 @@ const getMovementsByCustomer = async (req, res, next) => {
 
     if (from_date) {
       params.push(from_date);
-      conditions.push(`o.order_date >= $${params.length}::date`);
+      conditions.push(`COALESCE(o.material_out_date, o.order_date) >= $${params.length}::date`);
     }
 
     if (to_date) {
       params.push(to_date);
-      conditions.push(`o.order_date <= $${params.length}::date`);
+      conditions.push(`COALESCE(o.material_out_date, o.order_date) <= $${params.length}::date`);
     }
 
     const whereClause = conditions.length > 0 ? ' AND ' + conditions.join(' AND ') : '';
@@ -391,13 +392,14 @@ const getMovementsByCustomer = async (req, res, next) => {
       SELECT
         o.id AS order_id,
         o.invoice_number,
+        TO_CHAR(COALESCE(o.material_out_date, o.order_date), 'YYYY-MM-DD') AS material_out_date,
         TO_CHAR(o.order_date, 'YYYY-MM-DD') AS order_date,
         c.customer_name,
         COUNT(DISTINCT sm.product_id) AS item_count,
         SUM(sm.quantity) AS total_quantity
       ${baseFrom}${whereClause}
-      GROUP BY o.id, o.invoice_number, o.order_date, c.customer_name
-      ORDER BY o.order_date DESC, o.created_at DESC
+      GROUP BY o.id, o.invoice_number, o.material_out_date, o.order_date, c.customer_name
+      ORDER BY COALESCE(o.material_out_date, o.order_date) DESC, o.created_at DESC
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
 
@@ -411,7 +413,8 @@ const getMovementsByCustomer = async (req, res, next) => {
 const getProductMovements = async (req, res, next) => {
   try {
     const { product_id } = req.params;
-    const { from_date, to_date, movement_type, page = 1, limit = 20 } = req.query;
+    const { from_date, to_date, movement_type, sort_order, page = 1, limit = 20 } = req.query;
+    const dir = String(sort_order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const baseFrom = `
       FROM stock_movements sm
@@ -502,10 +505,11 @@ const getProductMovements = async (req, res, next) => {
         c_supplier.customer_name AS supplier_name,
         o.invoice_number,
         o.reference_number AS order_reference,
-        c_order.customer_name AS customer_name
+        c_order.customer_name AS customer_name,
+        MAX(COALESCE(NULLIF(TRIM(sm.party_name), ''), NULLIF(TRIM(o.party_name), ''))) AS party_name
       ${baseFrom}${whereClause}
       GROUP BY ${groupByClause}
-      ORDER BY MAX(sm.created_at) DESC
+      ORDER BY MAX(sm.created_at) ${dir}
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
 

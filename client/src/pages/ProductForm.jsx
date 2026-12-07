@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api, { getFileUrl } from '../services/api';
 import SearchableSelect from '../components/SearchableSelect';
+import ProductBulkUploadModal, { downloadProductsDemoTemplate } from '../components/ProductBulkUploadModal';
+import { handleFormKeyDown, focusNextInContainer } from '../utils/formKeyboard';
 
 const STATUS_OPTIONS = ['active', 'inactive'];
 
@@ -29,6 +31,9 @@ export default function ProductForm() {
   const [toast, setToast] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const formRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     api.get('/products/categories')
@@ -145,11 +150,66 @@ export default function ProductForm() {
         </div>
       )}
 
-      <h2 className="text-2xl font-bold text-gray-800 mb-6">
-        {isEdit ? 'Edit Product' : 'Add Product'}
-      </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 className="text-2xl font-bold text-gray-800">
+          {isEdit ? 'Edit Product' : 'Add Product'}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {!isEdit && (
+            <>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => downloadProductsDemoTemplate(unitOptions, categoryOptions)}
+                className="px-3 py-1.5 border border-gray-300 bg-white text-gray-700 rounded hover:bg-gray-50 transition-colors text-xs font-medium flex items-center gap-1.5"
+              >
+                <svg className="w-3.5 h-3.5 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                Download Demo Excel
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setBulkOpen(true)}
+                className="px-3 py-1.5 bg-yellow-500 text-gray-900 font-medium rounded hover:bg-yellow-600 transition-colors text-xs"
+              >
+                Bulk Upload (Excel)
+              </button>
+            </>
+          )}
+          <button type="button" onClick={() => navigate('/products')} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700 ml-2">
+            &larr; Back to Products
+          </button>
+        </div>
+      </div>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 max-w-lg">
+      <ProductBulkUploadModal
+        isOpen={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSuccess={() => navigate('/products')}
+      />
+
+      <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-400">
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter</kbd> next field</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter ×2</kbd> open dropdown</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Space</kbd> toggle / browse</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Shift+Enter</kbd> save</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Esc</kbd> back</span>
+      </div>
+
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.defaultPrevented && !bulkOpen) {
+            navigate('/products');
+            return;
+          }
+          handleFormKeyDown(e, { formRef });
+        }}
+        className="bg-white rounded-lg shadow p-6 max-w-lg"
+      >
         {/* Product Name */}
         <div className="mb-4">
           <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -160,6 +220,7 @@ export default function ProductForm() {
             name="product_name"
             value={form.product_name}
             onChange={handleChange}
+            autoFocus
             className={`w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-yellow-500 ${errors.product_name ? 'border-red-500' : 'border-gray-300'}`}
           />
           {errors.product_name && <p className="text-red-500 text-xs mt-1">{errors.product_name}</p>}
@@ -202,12 +263,26 @@ export default function ProductForm() {
               </button>
             </div>
           ) : (
-            <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded cursor-pointer hover:border-yellow-500 hover:bg-gray-50 transition-colors">
+            <label
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  focusNextInContainer(e.currentTarget, formRef.current);
+                }
+              }}
+              className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded cursor-pointer hover:border-yellow-500 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-yellow-500 transition-colors"
+            >
               <svg className="w-8 h-8 text-gray-400 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
-              <span className="text-sm text-gray-500">Click to upload product image</span>
+              <span className="text-sm text-gray-500">Click or press Space to upload image</span>
               <input
+                ref={fileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/gif,image/webp"
                 onChange={handleImageChange}
@@ -222,41 +297,40 @@ export default function ProductForm() {
           <label className="block text-sm font-medium text-gray-700 mb-1">
             Unit <span className="text-red-500">*</span>
           </label>
-          <select
-            name="unit"
+          <SearchableSelect
+            options={unitOptions.map((u) => ({ value: u.name, label: u.name }))}
             value={form.unit}
-            onChange={(e) => {
-              handleChange(e);
-              // clear sub_unit if same as new unit
-              if (e.target.value === form.sub_unit) setForm((p) => ({ ...p, sub_unit: '', qty_per_box: '' }));
+            onChange={(val) => {
+              setForm((prev) => ({
+                ...prev,
+                unit: val,
+                ...(val === prev.sub_unit ? { sub_unit: '', qty_per_box: '' } : {}),
+              }));
+              if (errors.unit) setErrors((prev) => ({ ...prev, unit: undefined }));
             }}
-            className={`w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-yellow-500 ${errors.unit ? 'border-red-500' : 'border-gray-300'}`}
-          >
-            <option value="">Select Unit</option>
-            {unitOptions.map((u) => (
-              <option key={u.id} value={u.name}>{u.name}</option>
-            ))}
-          </select>
+            placeholder="Select Unit"
+            error={!!errors.unit}
+          />
           {errors.unit && <p className="text-red-500 text-xs mt-1">{errors.unit}</p>}
         </div>
 
         {/* Sub Unit (optional) */}
         <div className="mb-4">
           <label className="block text-sm font-medium text-gray-700 mb-1">Sub Unit <span className="text-gray-400 text-xs font-normal">(optional)</span></label>
-          <select
-            name="sub_unit"
+          <SearchableSelect
+            options={unitOptions.filter((u) => u.name !== form.unit).map((u) => ({ value: u.name, label: u.name }))}
             value={form.sub_unit}
-            onChange={(e) => {
-              handleChange(e);
-              if (!e.target.value) setForm((p) => ({ ...p, sub_unit: '', qty_per_box: '' }));
+            onChange={(val) => {
+              setForm((prev) => ({
+                ...prev,
+                sub_unit: val,
+                qty_per_box: val ? prev.qty_per_box : '',
+              }));
             }}
-            className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-yellow-500"
-          >
-            <option value="">None</option>
-            {unitOptions.filter((u) => u.name !== form.unit).map((u) => (
-              <option key={u.id} value={u.name}>{u.name}</option>
-            ))}
-          </select>
+            placeholder="None"
+            allowEmpty
+            emptyLabel="None"
+          />
           <p className="text-xs text-gray-400 mt-1">Set if this unit contains a smaller unit (e.g. Box → Piece)</p>
         </div>
 
@@ -297,8 +371,21 @@ export default function ProductForm() {
         {/* Batch Tracking Toggle */}
         <div className="mb-4 border-t border-gray-100 pt-4">
           <div
-            className="flex items-center gap-4 cursor-pointer"
+            role="switch"
+            aria-checked={form.batch_tracking}
+            tabIndex={0}
+            className="flex items-center gap-4 cursor-pointer rounded p-1 focus:outline-none focus:ring-2 focus:ring-yellow-500"
             onClick={() => setForm((prev) => ({ ...prev, batch_tracking: !prev.batch_tracking }))}
+            onKeyDown={(e) => {
+              if (e.key === ' ') {
+                e.preventDefault();
+                setForm((prev) => ({ ...prev, batch_tracking: !prev.batch_tracking }));
+              } else if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                focusNextInContainer(e.currentTarget, formRef.current);
+              }
+            }}
           >
             <div
               className="relative flex-shrink-0"
@@ -315,8 +402,13 @@ export default function ProductForm() {
                 }}
               />
             </div>
-            <div>
-              <span className="text-sm font-medium text-gray-700">Batch Tracking</span>
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-gray-700">Batch Tracking</span>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${form.batch_tracking ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+                  {form.batch_tracking ? 'Yes' : 'No'}
+                </span>
+              </div>
               <p className="text-xs text-gray-400">Enable to track manufacture date, expiry date, and batch numbers</p>
             </div>
           </div>
@@ -326,16 +418,12 @@ export default function ProductForm() {
         {isEdit && (
           <div className="mb-4">
             <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-            <select
-              name="status"
+            <SearchableSelect
+              options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
               value={form.status}
-              onChange={handleChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-yellow-500"
-            >
-              {STATUS_OPTIONS.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+              onChange={(val) => setForm((prev) => ({ ...prev, status: val || 'active' }))}
+              searchable={false}
+            />
           </div>
         )}
 

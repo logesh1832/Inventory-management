@@ -147,7 +147,7 @@ const updateProduct = async (req, res, next) => {
   }
 };
 
-// DELETE /api/products/:id (soft delete)
+// DELETE /api/products/:id
 const deleteProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -165,19 +165,289 @@ const deleteProduct = async (req, res, next) => {
       return res.status(400).json({ error: 'Cannot delete product with associated batches' });
     }
 
+    const orderItems = await pool.query(
+      'SELECT id FROM order_items WHERE product_id = $1 LIMIT 1',
+      [id]
+    );
+    if (orderItems.rows.length > 0) {
+      return res.status(400).json({ error: 'Cannot delete product with associated orders' });
+    }
+
+    const movements = await pool.query(
+      'SELECT id FROM stock_movements WHERE product_id = $1 LIMIT 1',
+      [id]
+    );
+    if (movements.rows.length > 0) {
+      return res.status(400).json({ error: 'Cannot delete product with associated stock movements' });
+    }
+
     const result = await pool.query(
-      `UPDATE products SET status = 'inactive' WHERE id = $1 RETURNING *`,
+      'DELETE FROM products WHERE id = $1 RETURNING *',
       [id]
     );
 
     res.json({ message: 'Product deleted', product: result.rows[0] });
   } catch (err) {
+    if (err.code === '23503') {
+      return res.status(400).json({ error: 'Cannot delete product because it is referenced by existing records' });
+    }
     next(err);
+  }
+};
+
+const UNIT_ALIASES = {
+  pcs: 'PCS',
+  pc: 'PCS',
+  piece: 'PCS',
+  pieces: 'PCS',
+  box: 'Box',
+  boxes: 'Box',
+  can: 'Can',
+  cans: 'Can',
+  roll: 'Roll',
+  rolls: 'Roll',
+  tube: 'Tube',
+  tubes: 'Tube',
+};
+
+const parseBatchTrackingValue = (val) => {
+  if (typeof val === 'boolean') return { ok: true, value: val };
+  if (val === null || val === undefined) return { ok: true, value: false };
+  const s = String(val).trim().toLowerCase();
+  if (s === '' || s === 'no' || s === 'n' || s === 'false' || s === '0') return { ok: true, value: false };
+  if (s === 'yes' || s === 'y' || s === 'true' || s === '1') return { ok: true, value: true };
+  return { ok: false, value: false };
+};
+
+// POST /api/products/bulk
+const bulkCreateProducts = async (req, res, next) => {
+  const { products } = req.body;
+  if (!Array.isArray(products) || products.length === 0) {
+    return res.status(400).json({ error: 'products array is required and cannot be empty' });
+  }
+  if (products.length > 500) {
+    return res.status(400).json({ error: 'Maximum 500 products can be uploaded at once' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const unitsRes = await client.query('SELECT name FROM units');
+    const catsRes = await client.query('SELECT category_name, is_active FROM categories');
+    const existingProdsRes = await client.query('SELECT product_code, LOWER(TRIM(product_name)) AS name_lower FROM products');
+
+    const unitMap = new Map(
+      unitsRes.rows.filter((u) => u.name).map((u) => [u.name.toLowerCase(), u.name])
+    );
+    const catMap = new Map(
+      catsRes.rows.filter((c) => c.category_name).map((c) => [c.category_name.toLowerCase(), c])
+    );
+    const existingCodes = new Set(
+      existingProdsRes.rows.filter((p) => p.product_code).map((p) => p.product_code.toLowerCase())
+    );
+    const existingNames = new Set(
+      existingProdsRes.rows.filter((p) => p.name_lower).map((p) => p.name_lower)
+    );
+
+    const resolveUnitName = (raw) => {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return '';
+      const lower = trimmed.toLowerCase();
+      if (unitMap.has(lower)) return unitMap.get(lower);
+      const alias = UNIT_ALIASES[lower];
+      if (alias) return unitMap.get(alias.toLowerCase()) || alias;
+      return trimmed;
+    };
+
+    const rowErrors = [];
+    const seenNames = new Set();
+    const seenCodes = new Set();
+    const normalizedRows = [];
+
+    for (let i = 0; i < products.length; i++) {
+      const item = products[i] || {};
+      const rowNum = Number(item.rowNumber) || i + 2;
+      const errs = [];
+
+      const productName = String(item.product_name || '').trim();
+      const rawCode = String(item.product_code || '').trim();
+      const rawCategory = String(item.category || '').trim();
+      const unit = resolveUnitName(item.unit);
+      const subUnit = resolveUnitName(item.sub_unit);
+
+      if (!productName) errs.push('Product Name is required');
+      if (!rawCategory) errs.push('Category is required');
+      if (!unit) errs.push('Unit is required');
+
+      if (productName) {
+        const nameLower = productName.toLowerCase();
+        if (existingNames.has(nameLower)) {
+          errs.push(`Product "${productName}" already exists`);
+        } else if (seenNames.has(nameLower)) {
+          errs.push(`Duplicate Product Name "${productName}" in sheet`);
+        } else {
+          seenNames.add(nameLower);
+        }
+      }
+
+      if (unit && subUnit && unit.toLowerCase() === subUnit.toLowerCase()) {
+        errs.push('Sub Unit cannot be the same as Unit');
+      }
+
+      const rawQty = item.qty_per_box;
+      const hasQty = rawQty !== undefined && rawQty !== null && String(rawQty).trim() !== '';
+      let qtyPerBox = null;
+      if (subUnit) {
+        if (!hasQty) {
+          errs.push(`Qty per ${unit || 'unit'} (${subUnit}) is required when Sub Unit is set`);
+        } else {
+          const parsedQty = Number(rawQty);
+          if (!Number.isInteger(parsedQty) || parsedQty <= 0) {
+            errs.push('Qty per Box / Unit must be a whole number greater than 0');
+          } else {
+            qtyPerBox = parsedQty;
+          }
+        }
+      } else if (hasQty) {
+        const parsedQty = Number(rawQty);
+        if (Number.isFinite(parsedQty) && parsedQty > 0) {
+          errs.push('Sub Unit is required when Qty per Box / Unit is provided');
+        }
+      }
+
+      const rawThresh = item.low_stock_threshold;
+      const hasThresh = rawThresh !== undefined && rawThresh !== null && String(rawThresh).trim() !== '';
+      let lowStockThreshold = 50;
+      if (hasThresh) {
+        const parsedThresh = Number(rawThresh);
+        if (!Number.isInteger(parsedThresh) || parsedThresh < 0) {
+          errs.push('Low Stock Threshold must be a whole number >= 0');
+        } else {
+          lowStockThreshold = parsedThresh;
+        }
+      }
+
+      const bt = parseBatchTrackingValue(item.batch_tracking);
+      if (!bt.ok) {
+        errs.push('Batch Tracking must be Yes or No');
+      }
+
+      let finalCode = rawCode;
+      if (finalCode) {
+        const codeLower = finalCode.toLowerCase();
+        if (existingCodes.has(codeLower)) {
+          errs.push(`Product Code "${finalCode}" already exists`);
+        } else if (seenCodes.has(codeLower)) {
+          errs.push(`Duplicate Product Code "${finalCode}" in sheet`);
+        } else {
+          seenCodes.add(codeLower);
+        }
+      } else if (productName) {
+        const baseCode = productName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'PROD';
+        let candidate = baseCode;
+        let suffix = 2;
+        while (existingCodes.has(candidate.toLowerCase()) || seenCodes.has(candidate.toLowerCase())) {
+          candidate = `${baseCode}-${suffix++}`;
+        }
+        finalCode = candidate;
+        seenCodes.add(finalCode.toLowerCase());
+      }
+
+      if (errs.length > 0) {
+        rowErrors.push({ row: rowNum, product_name: productName || '(empty)', error: errs.join('; ') });
+      } else {
+        normalizedRows.push({
+          product_name: productName,
+          product_code: finalCode,
+          unit,
+          sub_unit: subUnit || null,
+          qty_per_box: qtyPerBox,
+          raw_category: rawCategory,
+          low_stock_threshold: lowStockThreshold,
+          batch_tracking: bt.value,
+        });
+      }
+    }
+
+    if (rowErrors.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: `${rowErrors.length} row(s) have validation errors`,
+        rowErrors,
+      });
+    }
+
+    const createdUnits = [];
+    const createdCategories = [];
+
+    const ensureUnit = async (uName) => {
+      if (!uName) return null;
+      const lower = uName.toLowerCase();
+      if (unitMap.has(lower)) return unitMap.get(lower);
+      await client.query('INSERT INTO units (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [uName]);
+      unitMap.set(lower, uName);
+      createdUnits.push(uName);
+      return uName;
+    };
+
+    const ensureCategory = async (catName) => {
+      const lower = catName.toLowerCase();
+      if (catMap.has(lower)) {
+        const existing = catMap.get(lower);
+        if (!existing.is_active) {
+          await client.query('UPDATE categories SET is_active = true WHERE category_name = $1', [existing.category_name]);
+          existing.is_active = true;
+        }
+        return existing.category_name;
+      }
+      await client.query(
+        `INSERT INTO categories (category_name, is_active) VALUES ($1, true)
+         ON CONFLICT (category_name) DO UPDATE SET is_active = true`,
+        [catName]
+      );
+      catMap.set(lower, { category_name: catName, is_active: true });
+      createdCategories.push(catName);
+      return catName;
+    };
+
+    const inserted = [];
+    for (const r of normalizedRows) {
+      const finalUnit = await ensureUnit(r.unit);
+      const finalSubUnit = r.sub_unit ? await ensureUnit(r.sub_unit) : null;
+      const finalCategory = await ensureCategory(r.raw_category);
+
+      const ins = await client.query(
+        `INSERT INTO products (product_name, product_code, unit, sub_unit, category, batch_tracking, qty_per_box, low_stock_threshold)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [r.product_name, r.product_code, finalUnit, finalSubUnit, finalCategory, r.batch_tracking, r.qty_per_box, r.low_stock_threshold]
+      );
+      inserted.push(ins.rows[0]);
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json({
+      message: `${inserted.length} product(s) uploaded successfully`,
+      count: inserted.length,
+      products: inserted,
+      createdUnits,
+      createdCategories,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Duplicate product code encountered during bulk upload' });
+    }
+    next(err);
+  } finally {
+    client.release();
   }
 };
 
 module.exports = {
   createProduct,
+  bulkCreateProducts,
   getAllProducts,
   getCategories,
   getProductById,

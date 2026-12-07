@@ -1,6 +1,7 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const pool = require('../config/db');
 
 const uploadDir = path.join(__dirname, '../../uploads/products');
 if (!fs.existsSync(uploadDir)) {
@@ -23,4 +24,18 @@ const fileFilter = (req, file, cb) => {
 };
 
 const upload = multer({ storage, fileFilter, limits: { fileSize: 5 * 1024 * 1024 } });
+
+// Re-enter AsyncLocalStorage workspace context after Multer finishes parsing multipart streams.
+['single', 'array', 'fields', 'any', 'none'].forEach((method) => {
+  const orig = upload[method].bind(upload);
+  upload[method] = (...args) => {
+    const mw = orig(...args);
+    return (req, res, next) =>
+      mw(req, res, (err) => {
+        if (err) return next(err);
+        pool.runWithWorkspace(req.workspaceMode || 'old', () => next());
+      });
+  };
+});
+
 module.exports = upload;

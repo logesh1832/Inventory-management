@@ -240,6 +240,7 @@ export default function StockMovements() {
             value={productId}
             onChange={(val) => updateParams({ product_id: val || null })}
             placeholder="All Products"
+            clearable
           />
         </div>
 
@@ -276,12 +277,17 @@ export default function StockMovements() {
           />
         </div>
 
-        {(fromDate || toDate) && (
+        {(productId || fromDate || toDate) && (
           <button
-            onClick={() => updateParams({ from_date: null, to_date: null })}
-            className="text-sm text-gray-500 hover:text-gray-700 underline self-end pb-2"
+            type="button"
+            onClick={() => updateParams({ product_id: null, from_date: null, to_date: null })}
+            className="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors self-end"
+            title="Remove all filters"
           >
-            Clear dates
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Clear Filters
           </button>
         )}
       </div>

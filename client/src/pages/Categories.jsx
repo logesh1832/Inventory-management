@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import Pagination from '../components/Pagination';
+import { handleFormKeyDown } from '../utils/formKeyboard';
 
 export default function Categories() {
   const { user } = useAuth();
@@ -18,6 +19,7 @@ export default function Categories() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [total, setTotal] = useState(0);
+  const formRef = useRef(null);
 
   const canModify = user && (user.role === 'admin' || user.capabilities?.includes('categories'));
 
@@ -144,14 +146,17 @@ export default function Categories() {
       )}
 
       {deleteConfirm && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50"
+          onKeyDown={(e) => { if (e.key === 'Escape') setDeleteConfirm(null); }}
+        >
           <div className="bg-white rounded-lg p-6 w-full max-w-sm shadow-xl">
             <h3 className="text-lg font-semibold text-gray-800 mb-2">Confirm Delete</h3>
             <p className="text-gray-600 mb-4">
               Are you sure you want to delete <strong>{deleteConfirm.category_name}</strong>?
             </p>
             <div className="flex justify-end gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
+              <button autoFocus onClick={() => setDeleteConfirm(null)} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
               <button onClick={() => handleDelete(deleteConfirm.id)} className="px-4 py-2 text-white bg-red-500 rounded hover:bg-red-600">Delete</button>
             </div>
           </div>
@@ -173,7 +178,18 @@ export default function Categories() {
 
       {/* Inline Form */}
       {showForm && canModify && (
-        <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 mb-6 max-w-lg">
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              resetForm();
+              return;
+            }
+            handleFormKeyDown(e, { formRef });
+          }}
+          className="bg-white rounded-lg shadow p-6 mb-6 max-w-lg"
+        >
           <h3 className="text-lg font-semibold text-gray-800 mb-4">
             {editingId ? 'Edit Category' : 'New Category'}
           </h3>
@@ -184,6 +200,7 @@ export default function Categories() {
             <input
               type="text"
               value={form.category_name}
+              autoFocus
               onChange={(e) => {
                 setForm((prev) => ({ ...prev, category_name: e.target.value }));
                 if (errors.category_name) setErrors((prev) => ({ ...prev, category_name: undefined }));

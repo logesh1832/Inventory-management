@@ -283,6 +283,19 @@ export default function StockReport() {
             ))}
           </select>
         </div>
+        {(searchTerm || selectedCategory || lowStockOnly) && (
+          <button
+            type="button"
+            onClick={() => updateParams({ search: null, category: null, low_stock: null, page: null })}
+            className="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors"
+            title="Remove all filters"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {loading ? (

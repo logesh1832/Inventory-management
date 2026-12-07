@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import SearchableSelect from '../components/SearchableSelect';
 import Pagination from '../components/Pagination';
 import usePersistedSearchParams from '../utils/usePersistedSearchParams';
+import ProductBulkUploadModal, { downloadProductsDemoTemplate } from '../components/ProductBulkUploadModal';
 
 export default function Products() {
   const { user } = useAuth();
@@ -15,6 +16,8 @@ export default function Products() {
   const [toast, setToast] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [total, setTotal] = useState(0);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [units, setUnits] = useState([]);
 
   const search = searchParams.get('search') || '';
   const categoryFilter = searchParams.get('category') || '';
@@ -57,6 +60,7 @@ export default function Products() {
 
   useEffect(() => {
     api.get('/products/categories').then(({ data }) => setCategories(data)).catch(() => {});
+    api.get('/units').then(({ data }) => setUnits(data)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -118,13 +122,43 @@ export default function Products() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold text-gray-800">{isSalesperson ? 'Product Catalog' : 'Products'}</h2>
         {!isSalesperson && (
-          <Link to="/products/new" className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 transition-colors text-center">
-            + New Product
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadProductsDemoTemplate(units, categories)}
+              className="px-3 py-2 border border-gray-300 bg-white text-gray-700 rounded hover:bg-gray-50 transition-colors text-sm font-medium flex items-center gap-1.5"
+            >
+              <svg className="w-4 h-4 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              Demo Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="px-4 py-2 border border-yellow-500 bg-yellow-50 text-gray-900 rounded hover:bg-yellow-100 transition-colors font-medium text-sm"
+            >
+              Bulk Upload Excel
+            </button>
+            <Link to="/products/new" className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 transition-colors text-center font-medium text-sm">
+              + New Product
+            </Link>
+          </div>
         )}
       </div>
 
-      <div className="flex gap-3 mb-4 flex-wrap">
+      <ProductBulkUploadModal
+        isOpen={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onSuccess={(res) => {
+          showToast(res?.message || 'Products uploaded successfully');
+          fetchProducts(1, limit, search, categoryFilter);
+          api.get('/products/categories').then(({ data }) => setCategories(data)).catch(() => {});
+          api.get('/units').then(({ data }) => setUnits(data)).catch(() => {});
+        }}
+      />
+
+      <div className="flex gap-3 mb-4 flex-wrap items-center">
         <input
           type="text"
           placeholder="Search by name..."
@@ -138,8 +172,22 @@ export default function Products() {
             value={categoryFilter}
             onChange={handleCategory}
             placeholder="All Categories"
+            clearable
           />
         </div>
+        {(search || categoryFilter) && (
+          <button
+            type="button"
+            onClick={() => updateParams({ search: null, category: null, page: null })}
+            className="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors"
+            title="Remove all filters"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {loading ? (

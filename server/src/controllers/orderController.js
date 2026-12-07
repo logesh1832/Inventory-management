@@ -2,11 +2,14 @@ const pool = require('../config/db');
 
 const createOrder = async (req, res, next) => {
   try {
-    const { customer_id, order_date, items, reference_number, party_name, is_hold } = req.body;
+    const { customer_id, order_date, material_out_date, items, reference_number, party_name, is_hold } = req.body;
     const isHold = is_hold === true;
 
     if (!customer_id) {
       return res.status(400).json({ error: 'customer_id is required' });
+    }
+    if (!material_out_date) {
+      return res.status(400).json({ error: 'material_out_date is required' });
     }
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'items must be a non-empty array' });
@@ -38,15 +41,15 @@ const createOrder = async (req, res, next) => {
         invoiceNumber = `MO-${String(parseInt(seqResult.rows[0].num)).padStart(4, '0')}`;
       }
 
-      const date = order_date || new Date().toISOString().split('T')[0];
+      const orderDateVal = order_date || null;
       const expiresAt = isHold ? new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString() : null;
 
       // Insert order
       const orderResult = await client.query(
-        `INSERT INTO orders (invoice_number, customer_id, order_date, status, reference_number, party_name, expires_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO orders (invoice_number, customer_id, order_date, material_out_date, status, reference_number, party_name, expires_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
-        [invoiceNumber, customer_id, date, isHold ? 'hold' : 'completed', reference_number || null, party_name || null, expiresAt, req.user ? req.user.id : null]
+        [invoiceNumber, customer_id, orderDateVal, material_out_date, isHold ? 'hold' : 'completed', reference_number || null, party_name || null, expiresAt, req.user ? req.user.id : null]
       );
       const order = orderResult.rows[0];
 
@@ -175,7 +178,8 @@ const createOrder = async (req, res, next) => {
 
 const getAllOrders = async (req, res, next) => {
   try {
-    const { customer_id, product_id, status, from_date, to_date, page = 1, limit = 20 } = req.query;
+    const { customer_id, product_id, status, from_date, to_date, sort_order, page = 1, limit = 20 } = req.query;
+    const dir = String(sort_order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const baseFrom = `
       FROM orders o
@@ -203,11 +207,11 @@ const getAllOrders = async (req, res, next) => {
 
     if (from_date) {
       params.push(from_date);
-      conditions.push(`o.order_date >= $${params.length}`);
+      conditions.push(`COALESCE(o.material_out_date, o.order_date) >= $${params.length}`);
     }
     if (to_date) {
       params.push(to_date);
-      conditions.push(`o.order_date <= $${params.length}`);
+      conditions.push(`COALESCE(o.material_out_date, o.order_date) <= $${params.length}`);
     }
 
     const whereClause = conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '';
@@ -245,7 +249,7 @@ const getAllOrders = async (req, res, next) => {
         ) sub
       ) q ON true
       ${whereClause}
-      ORDER BY o.invoice_number DESC NULLS LAST
+      ORDER BY COALESCE(o.material_out_date, o.order_date) ${dir}, o.created_at ${dir}, o.invoice_number ${dir} NULLS LAST
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
 
@@ -335,10 +339,13 @@ const getOrderById = async (req, res, next) => {
 const updateOrder = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { customer_id, order_date, items, reference_number, party_name } = req.body;
+    const { customer_id, order_date, material_out_date, items, reference_number, party_name } = req.body;
 
     if (!customer_id) {
       return res.status(400).json({ error: 'customer_id is required' });
+    }
+    if (!material_out_date) {
+      return res.status(400).json({ error: 'material_out_date is required' });
     }
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'items must be a non-empty array' });
@@ -389,8 +396,8 @@ const updateOrder = async (req, res, next) => {
 
       // 3. Update order header
       await client.query(
-        'UPDATE orders SET customer_id = $1, order_date = $2, reference_number = $3, party_name = $4 WHERE id = $5',
-        [customer_id, order_date || new Date().toISOString().split('T')[0], reference_number || null, party_name || null, id]
+        'UPDATE orders SET customer_id = $1, order_date = $2, material_out_date = $3, reference_number = $4, party_name = $5 WHERE id = $6',
+        [customer_id, order_date || null, material_out_date, reference_number || null, party_name || null, id]
       );
 
       // 4. Re-create order items and deductions (same logic as createOrder)

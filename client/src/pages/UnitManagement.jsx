@@ -90,12 +90,15 @@ export default function UnitManagement() {
       )}
 
       {deleteConfirm && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50"
+          onKeyDown={(e) => { if (e.key === 'Escape') setDeleteConfirm(null); }}
+        >
           <div className="bg-white rounded-lg p-6 w-full max-w-sm shadow-xl">
             <h3 className="text-lg font-semibold text-gray-800 mb-2">Confirm Delete</h3>
             <p className="text-gray-600 mb-4">Delete unit <strong>{deleteConfirm.name}</strong>? This cannot be undone.</p>
             <div className="flex justify-end gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
+              <button autoFocus onClick={() => setDeleteConfirm(null)} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
               <button onClick={() => handleDelete(deleteConfirm.id)} className="px-4 py-2 text-white bg-red-500 rounded hover:bg-red-600">Delete</button>
             </div>
           </div>
@@ -103,7 +106,10 @@ export default function UnitManagement() {
       )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50"
+          onKeyDown={(e) => { if (e.key === 'Escape') closeModal(); }}
+        >
           <div className="bg-white rounded-lg p-6 w-full max-w-sm shadow-xl">
             <h3 className="text-lg font-semibold text-gray-800 mb-4">{editingUnit ? 'Edit Unit' : 'Add Unit'}</h3>
             <div className="mb-4">
@@ -119,8 +125,8 @@ export default function UnitManagement() {
               />
             </div>
             <div className="flex justify-end gap-3">
-              <button onClick={closeModal} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
-              <button onClick={handleSave} disabled={saving} className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 disabled:opacity-50">
+              <button type="button" onClick={closeModal} className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200">Cancel</button>
+              <button type="button" onClick={handleSave} disabled={saving} className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 disabled:opacity-50">
                 {saving ? 'Saving...' : editingUnit ? 'Update' : 'Create'}
               </button>
             </div>

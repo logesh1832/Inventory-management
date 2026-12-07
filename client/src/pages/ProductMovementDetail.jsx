@@ -1,13 +1,17 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import api from '../services/api';
 import Pagination from '../components/Pagination';
 import { fmtDate } from '../utils/date';
 import DateInput from '../components/DateInput';
+import DateSortButton from '../components/DateSortButton';
 
 export default function ProductMovementDetail() {
   const { id: productId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTo = location.state?.from || '/stock-report';
+  const returnState = { state: { from: `${location.pathname}${location.search}`, backLabel: 'Back to Report' } };
 
   const [product, setProduct] = useState(null);
   const [movements, setMovements] = useState([]);
@@ -18,6 +22,7 @@ export default function ProductMovementDetail() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [filterType, setFilterType] = useState('');
+  const [sortOrder, setSortOrder] = useState('desc');
   const [loading, setLoading] = useState(true);
   const [movLoading, setMovLoading] = useState(false);
 
@@ -30,16 +35,16 @@ export default function ProductMovementDetail() {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') navigate('/stock-report');
+      if (e.key === 'Escape') navigate(backTo);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate]);
+  }, [navigate, backTo]);
 
-  const fetchMovements = async (fd, td, type, pg) => {
+  const fetchMovements = async (fd, td, type, sort, pg) => {
     setMovLoading(true);
     try {
-      const params = { page: pg, limit: 20 };
+      const params = { page: pg, limit: 20, sort_order: sort };
       if (fd) params.from_date = fd;
       if (td) params.to_date = td;
       if (type) params.movement_type = type;
@@ -56,18 +61,24 @@ export default function ProductMovementDetail() {
   };
 
   useEffect(() => {
-    fetchMovements('', '', '', 1);
+    fetchMovements('', '', '', 'desc', 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId]);
 
-  const handleFilter = (fd, td, type) => {
+  const handleFilter = (fd, td, type, sort = sortOrder) => {
     setPage(1);
-    fetchMovements(fd, td, type, 1);
+    fetchMovements(fd, td, type, sort, 1);
+  };
+
+  const toggleSortOrder = () => {
+    const next = sortOrder === 'desc' ? 'asc' : 'desc';
+    setSortOrder(next);
+    handleFilter(fromDate, toDate, filterType, next);
   };
 
   const handlePageChange = (pg) => {
     setPage(pg);
-    fetchMovements(fromDate, toDate, filterType, pg);
+    fetchMovements(fromDate, toDate, filterType, sortOrder, pg);
   };
 
   if (loading) return <p className="text-gray-500 p-6">Loading...</p>;
@@ -94,13 +105,31 @@ export default function ProductMovementDetail() {
     return `${boxes} ${unit} + ${remaining} ${subUnit}`;
   };
 
+  const isGenericParty = (name) => {
+    const n = (name || '').trim().toLowerCase();
+    return !n || n === 'customer' || n === 'supplier';
+  };
+
+  const formatPartyName = (m) => {
+    const party = (m.party_name || '').trim();
+    const base = ((m.movement_type === 'IN' ? m.supplier_name : m.customer_name) || m.supplier_name || m.customer_name || '').trim();
+
+    if (party) {
+      if (!isGenericParty(base) && base.toLowerCase() !== party.toLowerCase()) {
+        return { primary: party, secondary: base };
+      }
+      return { primary: party, secondary: null };
+    }
+    return { primary: base || '\u2014', secondary: null };
+  };
+
   return (
     <div>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold text-gray-800">Product Movement Detail</h2>
         <Link
-          to="/stock-report"
+          to={backTo}
           className="bg-yellow-500 text-gray-900 px-4 py-2 rounded hover:bg-yellow-600 transition-colors text-sm font-semibold text-center"
         >
           Back to Reports
@@ -187,6 +216,10 @@ export default function ProductMovementDetail() {
             <option value="OUT">OUT</option>
           </select>
         </div>
+        <div className="w-full sm:w-auto">
+          <label className="block text-xs font-medium text-gray-500 mb-1">Sort</label>
+          <DateSortButton sortOrder={sortOrder} onToggle={toggleSortOrder} className="w-full sm:w-auto justify-center" />
+        </div>
 
       </div>
 
@@ -199,7 +232,9 @@ export default function ProductMovementDetail() {
         <>
           {/* Mobile cards */}
           <div className="md:hidden space-y-3">
-            {movements.map((m) => (
+            {movements.map((m) => {
+              const partyInfo = formatPartyName(m);
+              return (
               <div key={m.id} className="bg-white rounded-lg shadow p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-gray-700">{fmtDate(m.created_at)}</span>
@@ -218,19 +253,20 @@ export default function ProductMovementDetail() {
                   <span className="text-gray-400">
                     {m.movement_type === 'IN' ? 'Supplier' : 'Customer'}:
                   </span>{' '}
-                  {m.supplier_name || m.customer_name || '\u2014'}
+                  {partyInfo.primary}
+                  {partyInfo.secondary && <span className="text-xs text-gray-400 ml-1">({partyInfo.secondary})</span>}
                 </div>
                 <div className="text-sm">
                   {m.reference_type === 'ORDER' && m.reference_id ? (
                     <button
-                      onClick={() => navigate(`/orders/${m.reference_id}`)}
+                      onClick={() => navigate(`/orders/${m.reference_id}`, returnState)}
                       className="text-blue-600 hover:text-blue-800 hover:underline text-xs font-medium"
                     >
                       {m.invoice_number || `Order #${m.reference_id}`}
                     </button>
                   ) : m.voucher_number ? (
                     <button
-                      onClick={() => navigate(`/batches/view?voucher=${m.voucher_number}`)}
+                      onClick={() => navigate(`/batches/view?voucher=${m.voucher_number}`, returnState)}
                       className="text-blue-600 hover:text-blue-800 hover:underline text-xs font-medium"
                     >
                       {m.voucher_number}
@@ -243,7 +279,8 @@ export default function ProductMovementDetail() {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Desktop table */}
@@ -251,7 +288,13 @@ export default function ProductMovementDetail() {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                  <th
+                    onClick={toggleSortOrder}
+                    title="Click to toggle date sort order"
+                    className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer select-none hover:text-gray-800"
+                  >
+                    Date {sortOrder === 'asc' ? '↑' : '↓'}
+                  </th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quantity</th>
                   <th className="px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase">Batch #</th>
@@ -260,7 +303,9 @@ export default function ProductMovementDetail() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {movements.map((m) => (
+                {movements.map((m) => {
+                  const partyInfo = formatPartyName(m);
+                  return (
                   <tr key={m.id} className="hover:bg-gray-50">
                     <td className="px-5 py-3 text-sm text-gray-700 whitespace-nowrap">
                       {fmtDate(m.created_at)}
@@ -280,18 +325,21 @@ export default function ProductMovementDetail() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-sm text-gray-600">{m.batch_number || '\u2014'}</td>
-                    <td className="px-5 py-3 text-sm text-gray-600">{m.supplier_name || m.customer_name || '\u2014'}</td>
+                    <td className="px-5 py-3 text-sm text-gray-600">
+                      <div>{partyInfo.primary}</div>
+                      {partyInfo.secondary && <div className="text-xs text-gray-400">{partyInfo.secondary}</div>}
+                    </td>
                     <td className="px-5 py-3 text-sm">
                       {m.reference_type === 'ORDER' && m.reference_id ? (
                         <button
-                          onClick={() => navigate(`/orders/${m.reference_id}`)}
+                          onClick={() => navigate(`/orders/${m.reference_id}`, returnState)}
                           className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
                         >
                           {m.invoice_number || `Order #${m.reference_id}`}
                         </button>
                       ) : m.voucher_number ? (
                         <button
-                          onClick={() => navigate(`/batches/view?voucher=${m.voucher_number}`)}
+                          onClick={() => navigate(`/batches/view?voucher=${m.voucher_number}`, returnState)}
                           className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
                         >
                           {m.voucher_number}
@@ -306,7 +354,8 @@ export default function ProductMovementDetail() {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
