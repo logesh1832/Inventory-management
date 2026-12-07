@@ -175,7 +175,8 @@ const createBulkBatches = async (req, res, next) => {
 // GET /api/batches — list batches (master records)
 const getAllBatches = async (req, res, next) => {
   try {
-    const { product_id, from_date, to_date, page = 1, limit = 20 } = req.query;
+    const { product_id, from_date, to_date, sort_order, page = 1, limit = 20 } = req.query;
+    const dir = String(sort_order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const baseFrom = `
       FROM inventory_batches b
@@ -206,7 +207,7 @@ const getAllBatches = async (req, res, next) => {
     const offset = (Number(page) - 1) * Number(limit);
     params.push(Number(limit));
     params.push(offset);
-    const dataQuery = `SELECT b.*, p.product_name, p.image_url ${baseFrom}${whereClause} ORDER BY b.received_date DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
+    const dataQuery = `SELECT b.*, p.product_name, p.image_url ${baseFrom}${whereClause} ORDER BY b.received_date ${dir}, b.created_at ${dir} LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     const result = await pool.query(dataQuery, params);
     res.json({ data: result.rows, total, page: Number(page), limit: Number(limit) });
@@ -485,7 +486,8 @@ const getStockEntrySiblings = async (req, res, next) => {
 // GET /api/batches/stock-entry-groups — supplier+date grouped view
 const getStockEntryGroups = async (req, res, next) => {
   try {
-    const { supplier_id, product_id, from_date, to_date, page = 1, limit = 20 } = req.query;
+    const { supplier_id, product_id, from_date, to_date, sort_order, page = 1, limit = 20 } = req.query;
+    const dir = String(sort_order).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const conditions = ["sm.movement_type = 'IN'", "sm.supplier_id IS NOT NULL"];
     const params = [];
@@ -536,7 +538,7 @@ const getStockEntryGroups = async (req, res, next) => {
              (array_agg(sm.party_name ORDER BY sm.created_at ASC))[1] AS party_name
       ${baseFrom}${whereClause}
       ${groupBy}
-      ORDER BY sm.voucher_number DESC NULLS LAST
+      ORDER BY COALESCE(sm.received_date, sm.created_at::date)::date ${dir}, MAX(sm.created_at) ${dir}, sm.voucher_number ${dir} NULLS LAST
       LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}
     `;
 
