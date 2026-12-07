@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import api, { getFileUrl } from '../services/api';
 import { fmtDate } from '../utils/date';
 
 export default function OrderDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTo = location.state?.from || '/orders';
+  const backLabel = location.state?.backLabel || 'Back to Material Out';
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
@@ -20,13 +23,13 @@ export default function OrderDetail() {
     const handleKeyDown = (e) => {
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) return;
-      if (e.key === 'e' || e.key === 'E') { navigate(`/orders/${id}/edit`); }
+      if (e.key === 'e' || e.key === 'E') { navigate(`/orders/${id}/edit`, { state: location.state }); }
       if (e.key === 'p' || e.key === 'P') { e.preventDefault(); window.print(); }
-      if (e.key === 'Escape') { navigate('/orders'); }
+      if (e.key === 'Escape') { navigate(backTo); }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [id, navigate]);
+  }, [id, navigate, backTo, location.state]);
 
   useEffect(() => {
     const fetchOrder = async () => {
@@ -125,6 +128,7 @@ export default function OrderDetail() {
           {order.status !== 'cancelled' && (
             <Link
               to={`/orders/${id}/edit`}
+              state={location.state}
               className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition-colors text-sm font-medium"
             >
               Edit
@@ -139,10 +143,10 @@ export default function OrderDetail() {
             </button>
           )}
           <Link
-            to="/orders"
+            to={backTo}
             className="bg-yellow-500 text-gray-900 px-4 py-2 rounded hover:bg-yellow-600 transition-colors text-sm"
           >
-            Back to Material Out
+            {backLabel}
           </Link>
         </div>
       </div>
@@ -196,7 +200,10 @@ export default function OrderDetail() {
               {order.party_name && <p className="text-xs text-gray-500">{order.party_name}</p>}
             </div>
             <div className="text-right">
-              <p className="text-xs text-gray-700">Dispatch Date : <span className="font-semibold">{fmtDate(order.order_date)}</span></p>
+              <p className="text-xs text-gray-700">Material Out Date : <span className="font-semibold">{fmtDate(order.material_out_date || order.order_date)}</span></p>
+              {order.order_date && (
+                <p className="text-xs text-gray-500">Order Date : <span className="font-medium">{fmtDate(order.order_date)}</span></p>
+              )}
               {order.created_by_name && <p className="text-xs text-gray-500">Created By : {order.created_by_name}</p>}
             </div>
           </div>

@@ -37,7 +37,7 @@ const getInventoryDashboard = async (req, res, next) => {
          ) sub`
       ),
       pool.query(
-        `SELECT o.id, o.invoice_number, o.order_date, o.status, c.customer_name
+        `SELECT o.id, o.invoice_number, o.order_date, o.material_out_date, o.status, c.customer_name
          FROM orders o
          JOIN customers c ON c.id = o.customer_id
          ORDER BY o.created_at DESC LIMIT 10`

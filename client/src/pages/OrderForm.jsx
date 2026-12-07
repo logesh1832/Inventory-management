@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import api, { getFileUrl } from '../services/api';
 import SearchableSelect from '../components/SearchableSelect';
 import DateInput from '../components/DateInput';
@@ -32,7 +32,14 @@ const focusProduct = (itemId) => {
 const focusAllocBatch = (allocId) => {
   setTimeout(() => {
     const el = document.querySelector(`[data-alloc-batch="${allocId}"] button`);
-    if (el) { el.focus(); el.click(); }
+    if (el) el.focus();
+  }, 50);
+};
+
+const focusItemUnit = (itemId) => {
+  setTimeout(() => {
+    const btn = document.querySelector(`[data-item-unit="${itemId}"] button`);
+    if (btn) btn.focus();
   }, 50);
 };
 
@@ -45,13 +52,15 @@ const focusAllocQty = (allocId) => {
 
 export default function OrderForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = Boolean(id);
 
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
   const [customerId, setCustomerId] = useState('');
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0]);
+  const [materialOutDate, setMaterialOutDate] = useState(new Date().toISOString().split('T')[0]);
+  const [orderDate, setOrderDate] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [partyName, setPartyName] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -67,7 +76,10 @@ export default function OrderForm() {
   const holdModeRef = useRef(false);
   const submittingRef = useRef(false);
   const qtyRefs = useRef({});
-  const dateRef = useRef(null);
+  const moDateRef = useRef(null);
+  const orderDateRef = useRef(null);
+  const refNumRef = useRef(null);
+  const partyNameRef = useRef(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -91,9 +103,19 @@ export default function OrderForm() {
       const order = res.data;
 
       setCustomerId(order.customer_id);
+      const formatYmd = (val) => {
+        const d = new Date(val);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+      if (order.material_out_date) {
+        setMaterialOutDate(formatYmd(order.material_out_date));
+      } else if (order.order_date) {
+        setMaterialOutDate(formatYmd(order.order_date));
+      }
       if (order.order_date) {
-        const d = new Date(order.order_date);
-        setOrderDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+        setOrderDate(formatYmd(order.order_date));
+      } else {
+        setOrderDate('');
       }
       setInvoiceNumber(order.invoice_number);
       setReferenceNumber(order.reference_number || '');
@@ -315,7 +337,7 @@ export default function OrderForm() {
 
   // --- Keyboard handlers ---
 
-  // Keyboard: Shift+Enter = save, Ctrl+I = add item
+  // Keyboard: Shift+Enter = save, Ctrl+I = add item, Esc = cancel
   useEffect(() => {
     const handleKey = (e) => {
       if (e.shiftKey && e.key === 'Enter') {
@@ -326,28 +348,52 @@ export default function OrderForm() {
         e.preventDefault();
         addItem();
       }
+      if (e.key === 'Escape') {
+        navigate(isEdit ? `/orders/${id}` : '/orders', isEdit ? { state: location.state } : undefined);
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [navigate, isEdit, id, location.state]);
 
-  // Date → Enter → first product
-  const handleDateKeyDown = (e) => {
-    if (e.key === 'Enter') {
+  // Material Out Date → Enter → Order Date (optional)
+  const handleMoDateKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (items.length > 0) focusProduct(items[0].id);
+      orderDateRef.current?.focus();
     }
   };
 
-  // Qty → Enter: if batch allocs, focus first alloc batch; else add new item
+  // Order Date → Enter → Reference Number
+  const handleOrderDateKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      refNumRef.current?.focus();
+    }
+  };
+
+  const advanceFromItemQty = (item) => {
+    if (item.useManualBatch && item.allocations.length > 0) {
+      if (item.allocations.length === 1 && item.allocations[0].batch_id) {
+        focusAllocQty(item.allocations[0].id);
+      } else {
+        focusAllocBatch(item.allocations[0].id);
+      }
+    } else {
+      goToNextItemOrAdd(item.id);
+    }
+  };
+
+  // Qty → Enter: unit select (if dual-unit) -> batch allocs or next item
   const handleQtyKeyDown = (e, item) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) { e.stopPropagation(); formRef.current?.requestSubmit(); return; }
-      if (item.useManualBatch && item.allocations.length > 0) {
-        focusAllocBatch(item.allocations[0].id);
+      const prod = products.find((p) => p.id === item.product_id);
+      if (prod && prod.sub_unit && prod.qty_per_box) {
+        focusItemUnit(item.id);
       } else {
-        goToNextItemOrAdd(item.id);
+        advanceFromItemQty(item);
       }
     }
   };
@@ -395,7 +441,7 @@ export default function OrderForm() {
   const validate = () => {
     const newErrors = {};
     if (!customerId) newErrors.customer = 'Customer is required';
-    if (!orderDate) newErrors.date = 'Order date is required';
+    if (!materialOutDate) newErrors.materialOutDate = 'Material out date is required';
 
     items.forEach((item) => {
       const rowErrors = [];
@@ -493,7 +539,8 @@ export default function OrderForm() {
       const isHold = !isEdit && holdModeRef.current;
       const body = {
         customer_id: customerId,
-        order_date: orderDate,
+        material_out_date: materialOutDate,
+        order_date: orderDate || null,
         reference_number: referenceNumber || undefined,
         party_name: partyName || undefined,
         items: payload,
@@ -503,7 +550,7 @@ export default function OrderForm() {
       if (isEdit) {
         await api.put(`/orders/${id}`, body);
         showToast('Order updated successfully');
-        setTimeout(() => navigate(`/orders/${id}`), 600);
+        setTimeout(() => navigate(`/orders/${id}`, { state: location.state }), 600);
       } else {
         await api.post('/orders', body);
         showToast(isHold ? 'Hold order created. Stock reserved for 72 hours.' : 'Order created successfully');
@@ -534,7 +581,7 @@ export default function OrderForm() {
         <h2 className="text-2xl font-bold text-gray-800">
           {isEdit ? `Edit${invoiceNumber ? ` — ${invoiceNumber}` : ''}` : 'Create New Material Out'}
         </h2>
-        <button onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders')} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700">
+        <button onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders', isEdit ? { state: location.state } : undefined)} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700">
           &larr; {isEdit ? 'Back to Detail' : 'Back to Material Out'}
         </button>
       </div>
@@ -542,8 +589,10 @@ export default function OrderForm() {
       {/* Keyboard shortcut hints */}
       <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-400">
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter</kbd> next field / add item</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter &times;2</kbd> open dropdown</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Ctrl+I</kbd> add item</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Shift+Enter</kbd> save</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Esc</kbd> cancel</span>
       </div>
 
       <form ref={formRef} onSubmit={handleSubmit}>
@@ -561,34 +610,48 @@ export default function OrderForm() {
                 placeholder="Select customer..."
                 error={!!errors.customer}
                 autoFocus={!isEdit}
-                onEnterAfterSelect={() => { if (items.length > 0) focusProduct(items[0].id); }}
+                onEnterAfterSelect={() => moDateRef.current?.focus()}
               />
               {errors.customer && <p className="text-red-500 text-xs mt-1">{errors.customer}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Order Date <span className="text-red-500">*</span>
+                Material Out Date <span className="text-red-500">*</span>
               </label>
               <DateInput
-                ref={dateRef}
-                value={orderDate}
-                onChange={(e) => { setOrderDate(e.target.value); setErrors((p) => ({ ...p, date: undefined })); }}
-                onKeyDown={handleDateKeyDown}
-                className={`w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 ${errors.date ? 'border-red-500' : 'border-gray-300'}`}
+                ref={moDateRef}
+                value={materialOutDate}
+                onChange={(e) => { setMaterialOutDate(e.target.value); setErrors((p) => ({ ...p, materialOutDate: undefined })); }}
+                onKeyDown={handleMoDateKeyDown}
+                className={`w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 ${errors.materialOutDate ? 'border-red-500' : 'border-gray-300'}`}
               />
-              {errors.date && <p className="text-red-500 text-xs mt-1">{errors.date}</p>}
+              {errors.materialOutDate && <p className="text-red-500 text-xs mt-1">{errors.materialOutDate}</p>}
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Order Date <span className="text-xs font-normal text-gray-400">(optional)</span>
+              </label>
+              <DateInput
+                ref={orderDateRef}
+                value={orderDate}
+                onChange={(e) => setOrderDate(e.target.value)}
+                onKeyDown={handleOrderDateKeyDown}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500"
+              />
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Reference Number</label>
-              <input type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+              <input ref={refNumRef} type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); partyNameRef.current?.focus(); } }}
                 placeholder="Enter reference number"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Party Name</label>
-              <input type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+              <input ref={partyNameRef} type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (items.length > 0) focusProduct(items[0].id); } }}
                 placeholder="Enter customer/party name"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
@@ -676,14 +739,19 @@ export default function OrderForm() {
                           const prod = products.find((p) => p.id === item.product_id);
                           if (prod && prod.sub_unit && prod.qty_per_box) {
                             return (
-                              <select
-                                value={item.qty_unit}
-                                onChange={(e) => updateItem(item.id, 'qty_unit', e.target.value)}
-                                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-yellow-500 bg-white"
-                              >
-                                <option value="boxes">{prod.unit}</option>
-                                <option value="pieces">{prod.sub_unit}</option>
-                              </select>
+                              <div data-item-unit={item.id} className="w-24 flex-shrink-0">
+                                <SearchableSelect
+                                  searchable={false}
+                                  options={[
+                                    { value: 'boxes', label: prod.unit },
+                                    { value: 'pieces', label: prod.sub_unit },
+                                  ]}
+                                  value={item.qty_unit}
+                                  onChange={(val) => updateItem(item.id, 'qty_unit', val)}
+                                  buttonClassName="!px-2 !py-1.5 !text-sm"
+                                  onEnterAfterSelect={() => advanceFromItemQty(item)}
+                                />
+                              </div>
                             );
                           }
                           return null;
@@ -856,7 +924,7 @@ export default function OrderForm() {
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders')}
+              onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders', isEdit ? { state: location.state } : undefined)}
               tabIndex={-1}
               className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200 text-sm transition-colors"
             >

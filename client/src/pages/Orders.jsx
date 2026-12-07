@@ -5,6 +5,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import Pagination from '../components/Pagination';
 import { fmtDate } from '../utils/date';
 import DateInput from '../components/DateInput';
+import DateSortButton from '../components/DateSortButton';
 import usePersistedSearchParams from '../utils/usePersistedSearchParams';
 
 const today = () => new Date().toISOString().split('T')[0];
@@ -35,6 +36,7 @@ export default function Orders() {
     status: searchParams.get('status') || '',
     from_date: searchParams.get('from_date') || '',
     to_date: searchParams.get('to_date') || '',
+    sort_order: searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc',
   };
   const page = parseInt(searchParams.get('page') || '1', 10);
   const limit = parseInt(searchParams.get('limit') || '20', 10);
@@ -88,7 +90,11 @@ export default function Orders() {
     if (pendingRestore) return; // wait for persisted filters to restore, then fetch once
     fetchOrders(filters, page, limit);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.customer_id, filters.product_id, filters.status, filters.from_date, filters.to_date, page, limit, pendingRestore]);
+  }, [filters.customer_id, filters.product_id, filters.status, filters.from_date, filters.to_date, filters.sort_order, page, limit, pendingRestore]);
+
+  const toggleSortOrder = () => {
+    updateParams({ sort_order: filters.sort_order === 'desc' ? 'asc' : null, page: null });
+  };
 
   const handleFilterChange = (e) => {
     updateParams({ [e.target.name]: e.target.value, page: null });
@@ -201,7 +207,7 @@ export default function Orders() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-4 items-end">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Customer</label>
           <SearchableSelect
@@ -209,6 +215,7 @@ export default function Orders() {
             value={filters.customer_id}
             onChange={(val) => handleFilterChange({ target: { name: 'customer_id', value: val } })}
             placeholder="All Customers"
+            clearable
           />
         </div>
         <div>
@@ -218,6 +225,7 @@ export default function Orders() {
             value={filters.product_id}
             onChange={(val) => handleFilterChange({ target: { name: 'product_id', value: val } })}
             placeholder="All Products"
+            clearable
           />
         </div>
         <div>
@@ -251,6 +259,25 @@ export default function Orders() {
             onChange={handleFilterChange}
             className="border border-gray-300 rounded px-3 py-2 w-full"
           />
+        </div>
+        <div className="flex gap-2 items-end">
+          <div className="flex-1">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Sort</label>
+            <DateSortButton sortOrder={filters.sort_order} onToggle={toggleSortOrder} className="w-full justify-center" />
+          </div>
+          {(filters.customer_id || filters.product_id || filters.status || filters.from_date || filters.to_date) && (
+            <button
+              type="button"
+              onClick={() => updateParams({ customer_id: null, product_id: null, status: null, from_date: null, to_date: null, page: null })}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors flex-shrink-0"
+              title="Remove all filters"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+              Clear
+            </button>
+          )}
         </div>
       </div>
 
@@ -296,7 +323,12 @@ export default function Orders() {
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-sm text-gray-500">
-                  <span className="text-gray-400">Date:</span> {fmtDate(o.order_date)}
+                  <div>
+                    <span className="text-gray-400">Out Date:</span> {fmtDate(o.material_out_date || o.order_date)}
+                  </div>
+                  {o.order_date && (
+                    <div className="text-xs text-gray-400">Order: {fmtDate(o.order_date)}</div>
+                  )}
                 </div>
                 <div className="flex gap-3">
                   <button
@@ -324,7 +356,13 @@ export default function Orders() {
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Invoice #</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Customer</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order Date</th>
+                <th
+                  onClick={toggleSortOrder}
+                  title="Click to toggle Material Out date sort order"
+                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase cursor-pointer select-none hover:text-gray-800"
+                >
+                  Material Out Date {filters.sort_order === 'asc' ? '↑' : '↓'}
+                </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total Qty</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
@@ -350,7 +388,8 @@ export default function Orders() {
                     {o.party_name && <div className="text-xs text-gray-400">{o.party_name}</div>}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    {fmtDate(o.order_date)}
+                    <div>{fmtDate(o.material_out_date || o.order_date)}</div>
+                    {o.order_date && <div className="text-xs text-gray-400">Order: {fmtDate(o.order_date)}</div>}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-semibold" title={o.total_qty != null ? `${o.total_qty} pcs` : undefined}>
