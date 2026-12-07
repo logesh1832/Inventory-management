@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
+import { handleFormKeyDown } from '../utils/formKeyboard';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -19,6 +20,7 @@ export default function CustomerForm() {
   const [toast, setToast] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  const formRef = useRef(null);
 
   useEffect(() => {
     if (isEdit) {
@@ -104,11 +106,33 @@ export default function CustomerForm() {
         </div>
       )}
 
-      <h2 className="text-2xl font-bold text-gray-800 mb-6">
-        {isEdit ? 'Edit Customer' : 'Add Customer'}
-      </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 className="text-2xl font-bold text-gray-800">
+          {isEdit ? 'Edit Customer' : 'Add Customer'}
+        </h2>
+        <button type="button" onClick={() => navigate('/customers')} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700">
+          &larr; Back to Customers
+        </button>
+      </div>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 max-w-2xl">
+      <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-400">
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter</kbd> next field</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Shift+Enter</kbd> save</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Esc</kbd> back</span>
+      </div>
+
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.defaultPrevented) {
+            navigate('/customers');
+            return;
+          }
+          handleFormKeyDown(e, { formRef });
+        }}
+        className="bg-white rounded-lg shadow p-6 max-w-2xl"
+      >
         {/* Customer Name */}
         <div className="mb-4">
           <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -119,6 +143,7 @@ export default function CustomerForm() {
             name="customer_name"
             value={form.customer_name}
             onChange={handleChange}
+            autoFocus
             className={`w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-yellow-500 ${
               errors.customer_name ? 'border-red-500' : 'border-gray-300'
             }`}

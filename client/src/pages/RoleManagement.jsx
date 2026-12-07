@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import api from '../services/api';
+import { handleFormKeyDown, focusNextInContainer } from '../utils/formKeyboard';
 
 const ALL_CAPABILITIES = [
   { key: 'dashboard', label: 'Dashboard' },
@@ -25,6 +26,19 @@ export default function RoleManagement() {
   const [editingRole, setEditingRole] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef(null);
+
+  useEffect(() => {
+    if (!modalOpen && !deleteConfirm) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (deleteConfirm) setDeleteConfirm(null);
+        else if (modalOpen) closeModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, deleteConfirm]);
 
   const fetchRoles = async () => {
     try {
@@ -165,7 +179,8 @@ export default function RoleManagement() {
               </button>
               <button
                 onClick={() => handleDelete(deleteConfirm.id)}
-                className="px-4 py-2 text-white bg-red-500 rounded hover:bg-red-600"
+                autoFocus
+                className="px-4 py-2 text-white bg-red-500 rounded hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-400"
               >
                 Delete
               </button>
@@ -177,7 +192,12 @@ export default function RoleManagement() {
       {/* Create/Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-lg p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
+          <form
+            ref={formRef}
+            onSubmit={(e) => { e.preventDefault(); handleSave(); }}
+            onKeyDown={(e) => handleFormKeyDown(e, { formRef, onSubmit: handleSave })}
+            className="bg-white rounded-lg p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto"
+          >
             <h3 className="text-lg font-semibold text-gray-800 mb-4">
               {editingRole ? 'Edit Role' : 'Add Role'}
             </h3>
@@ -190,6 +210,7 @@ export default function RoleManagement() {
                 value={form.name}
                 onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                 disabled={editingRole?.is_system}
+                autoFocus={!editingRole?.is_system}
                 placeholder="Enter role name"
                 className={`w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-yellow-500 ${
                   editingRole?.is_system ? 'bg-gray-100 cursor-not-allowed' : ''
@@ -206,8 +227,9 @@ export default function RoleManagement() {
                 <label className="block text-sm font-medium text-gray-700">Capabilities</label>
                 <button
                   type="button"
+                  autoFocus={!!editingRole?.is_system}
                   onClick={toggleAll}
-                  className="text-xs text-yellow-600 hover:text-yellow-700 font-medium"
+                  className="text-xs text-yellow-600 hover:text-yellow-700 font-medium focus:outline-none focus:ring-2 focus:ring-yellow-500 rounded px-1"
                 >
                   {allSelected ? 'Deselect All' : 'Select All'}
                 </button>
@@ -218,7 +240,19 @@ export default function RoleManagement() {
                   return (
                     <label
                       key={cap.key}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors ${
+                      tabIndex={0}
+                      role="checkbox"
+                      aria-checked={checked}
+                      onKeyDown={(e) => {
+                        if (e.key === ' ') {
+                          e.preventDefault();
+                          toggleCapability(cap.key);
+                        } else if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          focusNextInContainer(e.currentTarget, formRef.current);
+                        }
+                      }}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-yellow-500 ${
                         checked
                           ? 'bg-yellow-50 border-yellow-400'
                           : 'bg-white border-gray-200 hover:border-gray-300'
@@ -227,6 +261,7 @@ export default function RoleManagement() {
                       <div className="relative flex items-center">
                         <input
                           type="checkbox"
+                          tabIndex={-1}
                           checked={checked}
                           onChange={() => toggleCapability(cap.key)}
                           className="sr-only"
@@ -253,22 +288,27 @@ export default function RoleManagement() {
             </div>
 
             {/* Actions */}
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                onClick={closeModal}
-                className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 transition-colors disabled:opacity-50"
-              >
-                {saving ? 'Saving...' : editingRole ? 'Update Role' : 'Create Role'}
-              </button>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-[11px] text-gray-400 hidden sm:inline">Space: toggle • Enter: next • Shift+Enter: save • Esc: cancel</span>
+              <div className="flex justify-end gap-3 ml-auto">
+                <button
+                  type="button"
+                  data-skip-enter="true"
+                  onClick={closeModal}
+                  className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-yellow-600"
+                >
+                  {saving ? 'Saving...' : editingRole ? 'Update Role' : 'Create Role'}
+                </button>
+              </div>
             </div>
-          </div>
+          </form>
         </div>
       )}
 

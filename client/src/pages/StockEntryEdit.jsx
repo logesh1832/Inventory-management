@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import api, { getFileUrl } from '../services/api';
 import SearchableSelect from '../components/SearchableSelect';
 import DateInput from '../components/DateInput';
@@ -30,8 +30,16 @@ const focusBatchInput = (rowId) => {
     const el = document.querySelector(`[data-batch-input="${rowId}"]`);
     if (el) {
       const btn = el.querySelector('button');
-      if (btn) { btn.focus(); btn.click(); } else el.focus();
+      if (btn && !btn.disabled) { btn.focus(); }
+      else if (!btn) el.focus();
     }
+  }, 50);
+};
+
+const focusRowUnit = (rowId) => {
+  setTimeout(() => {
+    const btn = document.querySelector(`[data-row-unit="${rowId}"] button`);
+    if (btn) btn.focus();
   }, 50);
 };
 
@@ -55,6 +63,8 @@ const makeTempId = () => `new-${Date.now()}-${++tempIdCounter}`;
 export default function StockEntryEdit() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const backTo = location.state?.from || '/batches';
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,6 +87,10 @@ export default function StockEntryEdit() {
 
   const formRef = useRef(null);
   const qtyRefs = useRef({});
+  const dateRef = useRef(null);
+  const refNumRef = useRef(null);
+  const partyNameRef = useRef(null);
+  const saveBtnRef = useRef(null);
 
   const isNewRow = (row) => String(row.id).startsWith('new-');
 
@@ -340,7 +354,7 @@ export default function StockEntryEdit() {
 
       const total = existingRows.length + newRows.length;
       showToast(`${total} entry(s) saved successfully`);
-      setTimeout(() => navigate('/batches'), 600);
+      setTimeout(() => navigate(backTo), 600);
     } catch (err) {
       showToast((err.response?.data?.error?.message || err.response?.data?.error) || 'Failed to save', 'error');
     } finally {
@@ -348,7 +362,7 @@ export default function StockEntryEdit() {
     }
   };
 
-  // Keyboard: Shift+Enter = save, Ctrl+I = add item
+  // Keyboard: Shift+Enter = save, Ctrl+I = add item, Esc = cancel
   useEffect(() => {
     const handleKey = (e) => {
       if (e.shiftKey && e.key === 'Enter') {
@@ -359,16 +373,22 @@ export default function StockEntryEdit() {
         e.preventDefault();
         addRow();
       }
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        navigate(backTo);
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [navigate, backTo]);
 
   const handleQtyKeyDown = (e, row) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) { formRef.current?.requestSubmit(); return; }
-      if (row.batch_tracking) {
+      const prod = products.find((p) => p.id === row.product_id);
+      if (prod && prod.sub_unit && prod.qty_per_box) {
+        focusRowUnit(row.id);
+      } else if (row.batch_tracking) {
         focusBatchToggle(row.id);
       } else {
         focusNextRowQty(row.id);
@@ -381,11 +401,13 @@ export default function StockEntryEdit() {
     if (idx < rows.length - 1) {
       const next = rows[idx + 1];
       setTimeout(() => qtyRefs.current[next.id]?.focus(), 50);
+    } else {
+      setTimeout(() => saveBtnRef.current?.focus(), 50);
     }
   };
 
   const handleBatchToggleKeyDown = (e, row) => {
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' || e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const modes = isNewRow(row) ? [] : ['current'];
       if (row.productBatches.length > 0) modes.push('existing');
@@ -432,9 +454,7 @@ export default function StockEntryEdit() {
   const handleDateKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (rows.length > 0) {
-        setTimeout(() => qtyRefs.current[rows[0].id]?.focus(), 50);
-      }
+      refNumRef.current?.focus();
     }
   };
 
@@ -451,17 +471,19 @@ export default function StockEntryEdit() {
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold text-gray-800">Edit Stock Entry</h2>
-        <button onClick={() => navigate('/batches')} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700">
-          &larr; Back to Material In
+        <button onClick={() => navigate(backTo)} tabIndex={-1} className="text-sm text-gray-500 hover:text-gray-700">
+          &larr; {location.state?.backLabel || 'Back to Material In'}
         </button>
       </div>
 
       {/* Keyboard shortcut hints */}
       <div className="flex flex-wrap gap-3 mb-4 text-xs text-gray-400">
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter</kbd> next field</span>
-        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Tab</kbd> switch batch mode</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Enter &times;2</kbd> open dropdown</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Tab / Space</kbd> switch batch mode</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Ctrl+I</kbd> add item</span>
         <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Shift+Enter</kbd> save all</span>
+        <span className="bg-gray-100 px-2 py-1 rounded"><kbd className="font-mono font-semibold text-gray-500">Esc</kbd> cancel</span>
       </div>
 
       <form ref={formRef} onSubmit={handleSubmit}>
@@ -476,12 +498,15 @@ export default function StockEntryEdit() {
                 onChange={(val) => { setSupplierId(val); setErrors((p) => ({ ...p, supplier: undefined })); }}
                 placeholder="Select supplier..."
                 error={!!errors.supplier}
+                autoFocus
+                onEnterAfterSelect={() => dateRef.current?.focus()}
               />
               {errors.supplier && <p className="text-red-500 text-xs mt-1">{errors.supplier}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Received Date</label>
               <DateInput
+                ref={dateRef}
                 value={receivedDate}
                 onChange={(e) => { setReceivedDate(e.target.value); setErrors((p) => ({ ...p, date: undefined })); }}
                 onKeyDown={handleDateKeyDown}
@@ -493,13 +518,15 @@ export default function StockEntryEdit() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Reference Number</label>
-              <input type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+              <input ref={refNumRef} type="text" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); partyNameRef.current?.focus(); } }}
                 placeholder="Enter reference number"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Party Name</label>
-              <input type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+              <input ref={partyNameRef} type="text" value={partyName} onChange={(e) => setPartyName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (rows.length > 0) focusProduct(rows[0].id); } }}
                 placeholder="Enter customer/party name"
                 className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" />
             </div>
@@ -577,7 +604,6 @@ export default function StockEntryEdit() {
                         value={row.quantity}
                         onChange={(e) => updateRow(row.id, 'quantity', e.target.value)}
                         onKeyDown={(e) => handleQtyKeyDown(e, row)}
-                        autoFocus={idx === 0 && !isNewRow(row)}
                         placeholder="0"
                         className="flex-1 border border-gray-300 rounded px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-yellow-500"
                       />
@@ -585,14 +611,22 @@ export default function StockEntryEdit() {
                         const prod = products.find((p) => p.id === row.product_id);
                         if (prod && prod.sub_unit && prod.qty_per_box) {
                           return (
-                            <select
-                              value={row.qty_unit || 'boxes'}
-                              onChange={(e) => updateRow(row.id, 'qty_unit', e.target.value)}
-                              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-yellow-500 bg-white"
-                            >
-                              <option value="boxes">{prod.unit}</option>
-                              <option value="pieces">{prod.sub_unit}</option>
-                            </select>
+                            <div data-row-unit={row.id} className="w-24 flex-shrink-0">
+                              <SearchableSelect
+                                searchable={false}
+                                options={[
+                                  { value: 'boxes', label: prod.unit },
+                                  { value: 'pieces', label: prod.sub_unit },
+                                ]}
+                                value={row.qty_unit || 'boxes'}
+                                onChange={(val) => updateRow(row.id, 'qty_unit', val)}
+                                buttonClassName="!px-2 !py-1.5 !text-sm"
+                                onEnterAfterSelect={() => {
+                                  if (row.batch_tracking) focusBatchToggle(row.id);
+                                  else focusNextRowQty(row.id);
+                                }}
+                              />
+                            </div>
                           );
                         }
                         return null;
@@ -788,16 +822,17 @@ export default function StockEntryEdit() {
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={() => navigate('/batches')}
+              onClick={() => navigate(backTo)}
               tabIndex={-1}
               className="px-4 py-2 text-gray-600 bg-gray-100 rounded hover:bg-gray-200 text-sm transition-colors"
             >
               Cancel
             </button>
             <button
+              ref={saveBtnRef}
               type="submit"
               disabled={saving || rows.length === 0}
-              className="px-5 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 font-semibold text-sm disabled:opacity-50 transition-colors"
+              className="px-5 py-2 bg-yellow-500 text-gray-900 rounded hover:bg-yellow-600 font-semibold text-sm disabled:opacity-50 transition-colors focus:outline-none focus:ring-2 focus:ring-yellow-600"
             >
               {saving ? 'Saving...' : 'Save All'} <span className="text-xs opacity-60 ml-1">(Shift+Enter)</span>
             </button>
